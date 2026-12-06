@@ -43,6 +43,13 @@ dev = [
     "black>=21.0",
     "flake8>=3.8",
     "mypy>=0.900",
+    # Verification only -- py_stats itself has no runtime dependencies.
+    # tests/test_differential.py compares every applicable function against
+    # scipy/numpy, and tests/test_properties.py checks invariants with
+    # Hypothesis. Both modules skip themselves if these are absent.
+    "numpy>=1.20",
+    "scipy>=1.7",
+    "hypothesis>=6.0",
 ]
 
 [project.urls]

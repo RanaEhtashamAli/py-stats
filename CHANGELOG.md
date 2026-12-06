@@ -43,7 +43,22 @@ value, and one return order changed. Read "Breaking changes" before upgrading.
 - `requires-python` is now `>=3.8`. The package used `math.prod`, which needs
   3.8, so the declared 3.7 support never actually worked.
 - `numpy` is no longer a dependency. It was required but never used: there was
-  not one `np.` reference in the package.
+  not one `np.` reference in the package. (`setup.py` still carried the stale
+  `install_requires` and now matches `pyproject.toml`.)
+- `trimmed_mean`, `winsorized_mean` and `winsorized_median` trim
+  `floor(n * percent / 100)` values per end, where they previously used
+  `round(...)`. Rounding trimmed an extra observation per end whenever the
+  fraction reached `.5` -- at n=11 and percent=25 it dropped 3 per end instead
+  of 2 -- and disagreed with `scipy.stats.trim_mean`,
+  `scipy.stats.mstats.winsorize` and R's `mean(trim=)` alike. The count is
+  still capped at `(n-1)//2` so the ends cannot overlap.
+- `hinges` now returns **Tukey's** hinges, as in R's `fivenum()`: an
+  odd-sized sample's median belongs to *both* halves. It previously excluded
+  the median (the Moore & McCabe method), which gave different values at
+  every odd n -- `(2.5, 7.5)` instead of `(3.0, 7.0)` for 1..9 -- under a name
+  that specifically means Tukey's statistic. `midhinge` moves with it. The
+  only existing test used n=10, where the two conventions agree, so nothing
+  caught it.
 
 ### Fixed
 
@@ -86,6 +101,17 @@ value, and one return order changed. Read "Breaking changes" before upgrading.
   the return type changed with the data.
 - Input validation rejects `NaN` and infinity, which previously propagated
   silently through every calculation.
+- `kendall_tau` classified each pair by the **product** of the two
+  differences, which underflows to exactly `0.0` when both are tiny:
+  `(1e-300 - 0.0) ** 2 == 0.0`. The pair then matched neither the concordant
+  nor the discordant branch, and was not tied on either variable, so it fell
+  out of the numerator while still counting in the denominator.
+  `kendall_tau([1e-310, 2e-310, 3e-310, 4e-310], ...)` against itself returned
+  `0.0` instead of `1.0`. It now compares the signs of the differences
+  directly, which also removes the overflow path for very large values.
+- `trimmed_mean(data, 50)` raised `ValueError: No data remaining after
+  trimming` on an even-sized sample, because it had no cap on the trim count
+  (unlike the winsorizing functions). All three now share one helper.
 
 ### Changed
 
@@ -106,6 +132,40 @@ value, and one return order changed. Read "Breaking changes" before upgrading.
   `--doctest-modules` runs them as part of the suite so they cannot drift
   again.
 - `setup.py` no longer ships `tests` as a top-level package.
+- **`tests/test_differential.py`** compares every applicable function against
+  `scipy`, `numpy` or `statistics` on randomized inputs -- 98 checks over the
+  full public API. It exists so the correctness claims are reproducible rather
+  than asserted, and each test names the convention it pins. It found the
+  `hinges` and trimming-count defects above.
+- **`tests/test_properties.py`** checks the invariants that define these
+  statistics using Hypothesis: correlation within [-1, 1], variance never
+  negative, percentiles monotonic in p, skewness scale-invariant and
+  sign-flipping under reflection, AM >= GM >= HM, a least-squares line through
+  the centroid, z-scores with mean 0 and unit SD. Hypothesis generated the
+  subnormal input that exposed the `kendall_tau` underflow.
+- `numpy`, `scipy` and `hypothesis` are dev extras only. Both new modules skip
+  themselves when the libraries are absent, so `py_stats` still installs and
+  tests with no third-party packages at all.
+- The suite is now 352 passing, including doctests.
+
+### Documentation
+
+- The README has a new **Conventions** section: a table giving the exact
+  definition behind each function where more than one is defensible --
+  Fisher-Pearson G1 skewness, G2 *excess* kurtosis, `ddof=1` throughout,
+  linear-interpolation quantiles, Tukey hinges, tau-b, Wald (not Wilson)
+  proportion intervals, chi-square without Yates -- with the reference
+  implementation each one matches. Every row corresponds to a test.
+- Documented that `coefficient_of_skewness` and `coefficient_of_kurtosis` are
+  aliases of `skewness` and `kurtosis`, not distinct coefficients.
+- Documented that `simple_normality_test` is a heuristic
+  (`abs(skewness) < 1.0 and abs(kurtosis) < 2.0`), not Shapiro-Wilk, with no
+  p-value, and should not be used to justify a statistical decision.
+- Documented that `trimean` uses interpolated quartiles rather than Tukey's
+  hinges, and that `hinges()` provides the latter.
+- Corrected the advertised function counts: the README claimed "60+
+  statistical functions" and "20+ multivariate functions" against an actual
+  59 and 17. A test now pins both so they cannot drift again.
 
 ## [1.0.1] - earlier
 

@@ -725,3 +725,42 @@ class TestProductConcentrationRatio:
     def test_rejects_insufficient_data(self):
         with pytest.raises(ValueError):
             product_concentration_ratio([1], [1])
+
+
+class TestKendallTauNumericalRobustness:
+    """kendall_tau must classify pairs by the signs of the differences.
+
+    Multiplying the two differences loses the sign when the product underflows
+    to 0.0 (both differences tiny) -- the pair then counts as neither
+    concordant, nor discordant, nor tied, so it disappears from the numerator
+    while still sitting in the denominator.
+    """
+
+    def test_perfect_self_correlation_survives_subnormal_magnitudes(self):
+        """(1e-300 - 0.0) * (1e-300 - 0.0) underflows to exactly 0.0.
+
+        scipy.stats.kendalltau returns 1.0 here; multiplying returned 2/3.
+        """
+        data = [0.0, 1.0, 1e-300]
+        assert kendall_tau(data, data) == pytest.approx(1.0)
+
+    def test_perfect_anticorrelation_survives_subnormal_magnitudes(self):
+        data = [0.0, 1.0, 1e-300]
+        assert kendall_tau(data, [-v for v in data]) == pytest.approx(-1.0)
+
+    def test_all_tiny_values_still_rank_correctly(self):
+        x = [1e-310, 2e-310, 3e-310, 4e-310]
+        y = [1e-310, 2e-310, 3e-310, 4e-310]
+        assert kendall_tau(x, y) == pytest.approx(1.0)
+
+    def test_huge_magnitudes_do_not_overflow_the_classification(self):
+        x = [0.0, 1e300, -1e300]
+        assert kendall_tau(x, x) == pytest.approx(1.0)
+        assert kendall_tau(x, [-v for v in x]) == pytest.approx(-1.0)
+
+    def test_genuine_ties_are_still_counted_as_ties(self):
+        """The fix must not turn real ties into comparable pairs."""
+        x = [1, 1, 2, 2, 3]
+        y = [1, 2, 2, 3, 3]
+        _s = pytest.importorskip("scipy.stats")
+        assert kendall_tau(x, y) == pytest.approx(_s.kendalltau(x, y)[0])

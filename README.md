@@ -17,7 +17,7 @@ A pure-Python module providing comprehensive statistics functions similar to tho
 ✅ **Complete and Ready for Use**
 
 - **Version**: 2.0.0
-- **Functions**: 60+ statistical functions implemented
+- **Functions**: 59 statistical functions (42 univariate, 17 multivariate)
 - **Testing**: 100% test coverage with comprehensive unit tests
 - **Documentation**: Complete with examples and mathematical formulas
 - **Educational Value**: High-quality learning resource
@@ -45,6 +45,7 @@ A pure-Python module providing comprehensive statistics functions similar to tho
 - [Requirements](#requirements)
 - [Testing](#testing)
 - [Performance Notes](#performance-notes)
+- [Conventions](#conventions)
 - [Educational Focus](#-educational-focus)
 - [License](#license)
 - [Contributing](#contributing)
@@ -159,6 +160,8 @@ your existing call sites announce themselves.
 | Numeric strings and booleans are rejected | `arithmetic_mean([1, "2", 3])` used to return `2.0`; convert your input first |
 | `requires-python` is now `>=3.8` | 3.7 never actually worked: the package uses `math.prod` |
 | `numpy` is no longer a dependency | Nothing to do; it was required but never used |
+| `trimmed_mean`, `winsorized_mean` and `winsorized_median` trim **`floor(n * percent / 100)`** values per end, not `round(...)` | Values change whenever the fraction reached `.5`; at n=11, percent=25 the old code dropped 3 per end instead of 2. `scipy` and R both floor |
+| `hinges` returns **Tukey's** hinges: an odd-sized sample's median belongs to *both* halves | Values change at every odd n. For 1..9 it now returns `(3.0, 7.0)`, previously `(2.5, 7.5)`. `midhinge` moves with it. For the old numbers use interpolated `quartiles` |
 
 ### Results that change without an API change
 
@@ -173,6 +176,61 @@ These were bugs. If you relied on the old output, it was wrong:
 - **Spearman with tied values** now uses midranks.
 - **Point-biserial correlation** now agrees with Pearson's r, which it equals
   by definition.
+- **Kendall's tau** classified pairs by the *product* of the two differences,
+  which underflows to `0.0` when both are tiny. A concordant pair then counted
+  as neither concordant, discordant nor tied, so it vanished from the
+  numerator while staying in the denominator.
+  `kendall_tau([1e-310, 2e-310, 3e-310, 4e-310], ...)` against itself returned
+  `0.0` instead of `1.0`. It now compares signs.
+- **`trimmed_mean(data, 50)`** raised `ValueError: No data remaining after
+  trimming` on an even-sized sample. The trim count is now capped so a result
+  always exists.
+
+## Conventions
+
+Several of these statistics have more than one defensible definition, and
+tools disagree, so the table below records the exact convention behind each
+function where the choice is not obvious. Every row is pinned by a test in
+`tests/test_differential.py` that checks the function against the named
+reference on random inputs — these are claims you can run, not assertions.
+A dash means there is no single reference implementation to compare against,
+and the test checks the formula directly instead.
+
+| Function | Convention | Reference it matches |
+|---|---|---|
+| `variance`, `standard_deviation` | sample, `ddof=1` | `statistics.variance`, `numpy.var(ddof=1)` |
+| `skewness`, `coefficient_of_skewness` | Fisher-Pearson **G1** (sample-corrected) | `scipy.stats.skew(bias=False)` |
+| `kurtosis`, `coefficient_of_kurtosis` | sample **excess** kurtosis G2 — a normal sample sits near **0**, not 3 | `scipy.stats.kurtosis(bias=False)` |
+| `coefficient_of_variation` | sample SD / mean, as a **decimal** (0.25, not 25%) | — (`scipy.stats.variation` uses the *population* SD) |
+| `percentile`, `quantile`, `quartiles` | linear interpolation between order statistics | `numpy.percentile` (default `linear`) |
+| `interquartile_range` | Q3 − Q1 from those quartiles | `scipy.stats.iqr` |
+| `hinges`, `midhinge` | **Tukey's hinges**: median of each half, an odd n's median in *both* halves | R's `fivenum()` |
+| `trimean` | `(Q1 + 2·Q2 + Q3) / 4` using **interpolated quartiles**, not hinges | — (Tukey's original uses hinges; use `hinges()` for that form) |
+| `trimmed_mean`, `winsorized_mean`, `winsorized_median` | `floor(n · percent / 100)` per end, capped at `(n-1)//2` so the ends cannot overlap | `scipy.stats.trim_mean`, `scipy.stats.mstats.winsorize`, R's `mean(trim=)` |
+| `median_absolute_deviation` | raw MAD, **no** 1.4826 consistency factor | `scipy.stats.median_abs_deviation(scale=1)` |
+| `spearman_correlation` | **midranks** for ties | `scipy.stats.spearmanr` |
+| `kendall_tau` | **tau-b** (tie-corrected) | `scipy.stats.kendalltau` |
+| `point_biserial_correlation` | Pearson's r with the binary variable as 0/1 — equal by definition | `scipy.stats.pointbiserialr` |
+| `covariance` | sample, `ddof=1` | `numpy.cov(ddof=1)` |
+| `polynomial_regression` | coefficients **highest degree first** | `numpy.polyfit` |
+| `confidence_interval_mean` | **Student t** with n−1 df | `scipy.stats.t.ppf` |
+| `confidence_interval_proportion` | **Wald** (normal approximation), both bounds clamped into [0, 1] — *not* Wilson | — |
+| `z_score` | sample SD (`ddof=1`) | `scipy.stats.zscore(ddof=1)` |
+| `chi_square_test` | Pearson chi-square, **no** Yates continuity correction; the p-value is the upper tail computed directly, so far-tail values stay accurate instead of collapsing to `0.0` via `1 - cdf` | `scipy.stats.chi2_contingency(correction=False)` |
+| `mode` | **all** modal values, as a list | `statistics.multimode` |
+
+Two notes on naming:
+
+- **`coefficient_of_skewness` and `coefficient_of_kurtosis` are aliases** of
+  `skewness` and `kurtosis` — the identical G1 and G2 values, kept for readers
+  who know the statistics by those names. Neither is a different (mode- or
+  median-based) Pearson coefficient.
+- **`simple_normality_test` is a heuristic, not a hypothesis test.** It
+  returns `abs(skewness) < 1.0 and abs(kurtosis) < 2.0` — a bool, from fixed
+  bounds. It is not Shapiro-Wilk, D'Agostino or Anderson-Darling, there is no
+  p-value, and it should not be used to justify a statistical decision. For
+  that, use `scipy.stats.shapiro` or `scipy.stats.normaltest`. It raises for
+  fewer than 10 points rather than guessing.
 
 ## Documentation
 
@@ -369,8 +427,8 @@ product_concentration_ratio([1, 2, 3, 4, 5], [2, 4, 5, 4, 5])   # 0.7514...
 py-stats/
 ├── py_stats/
 │   ├── __init__.py          # Package initialization (v2.0.0)
-│   ├── univariate.py        # 40+ univariate functions
-│   └── multivariate.py      # 20+ multivariate functions
+│   ├── univariate.py        # 42 univariate functions
+│   └── multivariate.py      # 17 multivariate functions
 ├── tests/
 │   ├── test_univariate.py   # Comprehensive univariate tests
 │   └── test_multivariate.py # Comprehensive multivariate tests

@@ -29,15 +29,22 @@ setup(
         "Topic :: Scientific/Engineering :: Information Analysis",
     ],
     python_requires=">=3.8",  # math.prod needs 3.8
-    install_requires=[
-        "numpy>=1.19.0",
-    ],
+    # py_stats is pure Python: it imports only math, numbers and statistics
+    # from the standard library. numpy was listed here but never imported,
+    # which forced a compiled dependency on every install for nothing.
+    # pyproject.toml (the authoritative metadata) already declares none.
+    install_requires=[],
     extras_require={
         "dev": [
             "pytest>=6.0",
             "pytest-cov>=2.0",
             "black>=21.0",
             "flake8>=3.8",
+            "mypy>=0.900",
+            # Verification only; py_stats has no runtime dependencies.
+            "numpy>=1.20",
+            "scipy>=1.7",
+            "hypothesis>=6.0",
         ],
     },
 ) 

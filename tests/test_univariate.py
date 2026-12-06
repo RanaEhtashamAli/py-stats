@@ -265,12 +265,17 @@ class TestRobustStatistics:
     """Test robust statistics functions."""
     
     def test_winsorized_mean(self):
-        """Test winsorized mean calculation."""
-        # Winsorizing replaces the k extreme values at each end with their
-        # nearest neighbour; it does not pull the mean down to 3.0. With n=7,
-        # k=1: [2, 2, 3, 4, 5, 100, 100] has mean 216/7.
+        """Test winsorized mean calculation.
+
+        Winsorizing replaces the k extreme values at each end with their
+        nearest neighbour; it does not pull the mean down to 3.0. The count is
+        floor(n * percent / 100), matching scipy.stats.mstats.winsorize:
+
+          n=7, percent=10 -> floor(0.7) = 0, so nothing is replaced (45.0)
+          n=7, percent=20 -> floor(1.4) = 1 -> [2, 2, 3, 4, 5, 100, 100], 216/7
+        """
         data = [1, 2, 3, 4, 5, 100, 200]
-        assert winsorized_mean(data, 10) == pytest.approx(216 / 7)
+        assert winsorized_mean(data, 10) == pytest.approx(45.0)
         assert winsorized_mean(data, 20) == pytest.approx(216 / 7)
         
     def test_winsorized_mean_edge_cases(self):
@@ -280,11 +285,16 @@ class TestRobustStatistics:
         assert winsorized_mean(data, 50) == median(data)
         
     def test_trimmed_mean(self):
-        """Test trimmed mean calculation."""
-        # Trimming drops the k extremes at each end: [2, 3, 4, 5, 100] has
-        # mean 114/5 = 22.8, not 3.0.
+        """Test trimmed mean calculation.
+
+        Trimming drops the k extremes at each end, where k is
+        floor(n * percent / 100), matching scipy.stats.trim_mean:
+
+          n=7, percent=10 -> floor(0.7) = 0, nothing trimmed (45.0)
+          n=7, percent=20 -> floor(1.4) = 1 -> [2, 3, 4, 5, 100], 114/5 = 22.8
+        """
         data = [1, 2, 3, 4, 5, 100, 200]
-        assert trimmed_mean(data, 10) == pytest.approx(22.8)
+        assert trimmed_mean(data, 10) == pytest.approx(45.0)
         assert trimmed_mean(data, 20) == pytest.approx(22.8)
         
     def test_trimmed_mean_edge_cases(self):
@@ -580,3 +590,51 @@ class TestValidation:
             median([1, None, 3])
         with pytest.raises(ValueError):
             variance([1, [2], 3]) 
+
+class TestTrimmingConvention:
+    """Trim counts must match scipy / R: floor(n * percent / 100) per end.
+
+    Every case below uses data with an asymmetric interior. Consecutive
+    integers are useless here: the kept window stays centred, so round() and
+    floor() give the same mean and the test passes either way.
+    """
+
+    # n=11, percent=25: floor -> 2 per end, round -> 3 per end.
+    D11 = [0, 1, 2, 3, 100, 101, 102, 103, 104, 105, 106]
+    # n=14, percent=20: floor -> 2 per end, round -> 3 per end.
+    D14 = [0, 1, 2, 3, 4, 200, 201, 202, 203, 204, 205, 206, 207, 208]
+
+    def test_trimmed_mean_matches_scipy_at_n11_p25(self):
+        """scipy.stats.trim_mean(D11, 0.25) == 73.57142857142857.
+
+        Rounding instead of flooring trimmed 3 per end and returned 81.8.
+        """
+        assert trimmed_mean(self.D11, 25.0) == pytest.approx(73.57142857142857)
+
+    def test_trimmed_mean_matches_scipy_at_n14_p20(self):
+        """scipy.stats.trim_mean(D14, 0.20) == 143.0 (round() gave 152.75)."""
+        assert trimmed_mean(self.D14, 20.0) == pytest.approx(143.0)
+
+    def test_trimmed_mean_unaffected_where_floor_and_round_agree(self):
+        """n=11 at 10%: floor and round both give 1, so the value is unchanged."""
+        assert trimmed_mean(self.D11, 10.0) == pytest.approx(69.0)
+
+    def test_winsorized_mean_matches_scipy(self):
+        """scipy.stats.mstats.winsorize at n=14, percent=25 -> -13.624785714285718.
+
+        floor -> 3 per end, round -> 4 per end (which gave -10.675357142857143).
+        """
+        data = [-10.518, -45.171, 32.127, -40.587, 8.279, 40.97, -28.53,
+                -41.405, -8.183, -25.934, 5.105, -44.089, 6.545, 44.745]
+        assert winsorized_mean(data, 25.0) == pytest.approx(-13.624785714285716)
+
+    def test_trimming_zero_percent_is_the_plain_mean(self):
+        data = [4, 8, 15, 16, 23, 42]
+        assert trimmed_mean(data, 0.0) == pytest.approx(sum(data) / len(data))
+        assert winsorized_mean(data, 0.0) == pytest.approx(sum(data) / len(data))
+
+    def test_fifty_percent_still_leaves_data(self):
+        """The (n-1)//2 cap keeps the slices from overlapping at percent=50."""
+        assert trimmed_mean([1, 2, 3, 4, 5, 6], 50.0) == pytest.approx(3.5)
+        assert winsorized_mean([1, 2, 3, 4, 5, 6], 50.0) == pytest.approx(3.5)
+        assert winsorized_median([1, 2, 3, 4, 5, 6], 50.0) == pytest.approx(3.5)

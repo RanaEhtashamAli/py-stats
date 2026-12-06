@@ -39,6 +39,23 @@ def _validate_data(data: List[Union[int, float]]) -> List[float]:
     return result
 
 
+
+def _trim_count(n: int, percent: float) -> int:
+    """Number of observations to drop (or replace) at *each* end.
+
+    The count is ``floor(n * percent / 100)``, which is the convention used by
+    ``scipy.stats.trim_mean``, ``scipy.stats.mstats.winsorize`` and R's
+    ``mean(x, trim=)``. It was previously ``round(...)``, which trimmed a whole
+    extra observation per end whenever the fractional part reached .5 -- at
+    n=11 and percent=25 that dropped 3 values per end instead of 2 and
+    disagreed with every reference implementation.
+
+    The result is capped at ``(n - 1) // 2`` so the low and high slices can
+    never overlap; that cap only binds at percent=50 on an even-sized sample,
+    where trimming every observation is meaningless anyway.
+    """
+    return min(int(math.floor(n * percent / 100)), (n - 1) // 2)
+
 def arithmetic_mean(data: List[Union[int, float]]) -> float:
     """
     Calculate the arithmetic mean (average) of a dataset.
@@ -268,8 +285,17 @@ def hinges(data: List[Union[int, float]]) -> Tuple[float, float]:
     """
     Calculate the lower and upper hinges.
     
-    Hinges are similar to quartiles but use a different calculation method.
-    
+    These are Tukey's hinges, as in R's ``fivenum()``: the lower hinge is the
+    median of the lower half of the sorted data and the upper hinge is the
+    median of the upper half, where **an odd-sized sample's median belongs to
+    both halves**.
+
+    That inclusion is what separates hinges from quartiles. Excluding the
+    median instead (the Moore & McCabe method) gives different values at every
+    odd n -- for 1..9 it returns (2.5, 7.5) where Tukey gives (3.0, 7.0).
+    For
+    interpolated quartiles, use :func:`quartiles` or :func:`percentile`.
+
     Args:
         data: List of numeric values
         
@@ -279,21 +305,20 @@ def hinges(data: List[Union[int, float]]) -> Tuple[float, float]:
     Example:
         >>> hinges([1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
         (3.0, 8.0)
+        >>> hinges([1, 2, 3, 4, 5, 6, 7, 8, 9])
+        (3.0, 7.0)
     """
     data = _validate_data(data)
     sorted_data = sorted(data)
     n = len(sorted_data)
-    
-    if n % 2 == 0:
-        lower_half = sorted_data[:n//2]
-        upper_half = sorted_data[n//2:]
-    else:
-        lower_half = sorted_data[:n//2]
-        upper_half = sorted_data[n//2 + 1:]
-    
+
+    # (n + 1) // 2 and n // 2 overlap on the median exactly when n is odd.
+    lower_half = sorted_data[:(n + 1) // 2]
+    upper_half = sorted_data[n // 2:]
+
     lower_hinge = median(lower_half)
     upper_hinge = median(upper_half)
-    
+
     return lower_hinge, upper_hinge
 
 
@@ -648,10 +673,7 @@ def winsorized_mean(data: List[Union[int, float]], percent: float = 10.0) -> flo
     
     sorted_data = sorted(data)
     n = len(sorted_data)
-    # Cap k at (n-1)//2 so the low and high slices cannot overlap. Without the
-    # cap, percent=50 on 7 points replaced slices that crossed in the middle
-    # and the result drifted off the median.
-    k = min(int(round(n * percent / 100)), (n - 1) // 2)
+    k = _trim_count(n, percent)
 
     # Replace k smallest values with (k+1)th smallest
     # Replace k largest values with (n-k)th largest
@@ -686,7 +708,7 @@ def trimmed_mean(data: List[Union[int, float]], percent: float = 10.0) -> float:
     
     sorted_data = sorted(data)
     n = len(sorted_data)
-    k = int(round(n * percent / 100))
+    k = _trim_count(n, percent)
     
     # Remove k values from each end
     trimmed_data = sorted_data[k:n-k]
@@ -959,10 +981,7 @@ def winsorized_median(data: List[Union[int, float]], percent: float = 10.0) -> f
     
     sorted_data = sorted(data)
     n = len(sorted_data)
-    # Cap k at (n-1)//2 so the low and high slices cannot overlap. Without the
-    # cap, percent=50 on 7 points replaced slices that crossed in the middle
-    # and the result drifted off the median.
-    k = min(int(round(n * percent / 100)), (n - 1) // 2)
+    k = _trim_count(n, percent)
 
     # Replace k smallest values with (k+1)th smallest
     # Replace k largest values with (n-k)th largest

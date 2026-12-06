@@ -451,22 +451,27 @@ def kendall_tau(x: List[Union[int, float]], y: List[Union[int, float]]) -> float
 
     for i in range(n):
         for j in range(i + 1, n):
-            x_diff = x[i] - x[j]
-            y_diff = y[i] - y[j]
-            product = x_diff * y_diff
+            # Classify on the signs of the two differences, never on their
+            # product. A product underflows to 0.0 when both differences are
+            # tiny -- (1e-300 - 0.0) ** 2 is exactly 0.0 -- and the pair then
+            # looked tied on neither variable, so it fell out of the numerator
+            # while staying in the denominator. [1e-310, 2e-310, 3e-310,
+            # 4e-310] against itself reported tau = 0.0 instead of 1.0.
+            x_sign = (x[i] > x[j]) - (x[i] < x[j])
+            y_sign = (y[i] > y[j]) - (y[i] < y[j])
 
-            if product > 0:
-                concordant += 1
-            elif product < 0:
-                discordant += 1
-            else:
+            if x_sign == 0 or y_sign == 0:
                 # Tied on at least one variable. These were previously left in
                 # the denominator untouched (tau-a), which silently reported a
                 # different statistic than the tau-b every other tool returns.
-                if x_diff == 0:
+                if x_sign == 0:
                     ties_x += 1
-                if y_diff == 0:
+                if y_sign == 0:
                     ties_y += 1
+            elif x_sign == y_sign:
+                concordant += 1
+            else:
+                discordant += 1
 
     total_pairs = n * (n - 1) / 2
 

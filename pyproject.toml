@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "python-stats"
-version = "1.0.1"
+version = "2.0.0"
 description = "A pure-Python module providing comprehensive statistics functions"
 readme = "README.md"
 license = "MIT"
@@ -22,7 +22,6 @@ classifiers = [
 
     "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.7",
     "Programming Language :: Python :: 3.8",
     "Programming Language :: Python :: 3.9",
     "Programming Language :: Python :: 3.10",
@@ -31,10 +30,11 @@ classifiers = [
     "Topic :: Scientific/Engineering :: Mathematics",
     "Topic :: Scientific/Engineering :: Information Analysis",
 ]
-requires-python = ">=3.7"
-dependencies = [
-    "numpy>=1.19.0",
-]
+requires-python = ">=3.8"
+# No runtime dependencies. numpy was previously required but never used:
+# there was not a single np. reference in the package, so every installation
+# paid for it for nothing.
+dependencies = []
 
 [project.optional-dependencies]
 dev = [
@@ -56,11 +56,16 @@ where = ["."]
 include = ["py_stats*"]
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
+# Both, so --doctest-modules below actually reaches the package. With only
+# "tests" here the docstring examples were never collected.
+testpaths = ["tests", "py_stats"]
 python_files = ["test_*.py"]
 python_classes = ["Test*"]
 python_functions = ["test_*"]
 addopts = [
+    # Run the docstring examples too: 16 of them had drifted away from what the
+    # code returns, including several that advertised wrong statistics.
+    "--doctest-modules",
     "--strict-markers",
     "--strict-config",
     "--verbose",
@@ -98,7 +103,7 @@ exclude = [
 ]
 
 [tool.mypy]
-python_version = "3.7"
+python_version = "3.8"
 warn_return_any = true
 warn_unused_configs = true
 disallow_untyped_defs = true

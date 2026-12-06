@@ -36,7 +36,9 @@ class TestMeans:
         
     def test_harmonic_mean(self):
         """Test harmonic mean calculation."""
-        assert harmonic_mean([1, 2, 4]) == 2.0
+        # 3 / (1/1 + 1/2 + 1/4) = 1.714..., which is what
+        # statistics.harmonic_mean([1, 2, 4]) returns. The old 2.0 was wrong.
+        assert harmonic_mean([1, 2, 4]) == pytest.approx(1.7142857142857142)
         assert harmonic_mean([2, 3, 6]) == 3.0
         assert harmonic_mean([1, 1, 1]) == 1.0
         
@@ -47,9 +49,11 @@ class TestMeans:
             
     def test_geometric_mean(self):
         """Test geometric mean calculation."""
-        assert geometric_mean([1, 2, 4]) == 2.0
-        assert geometric_mean([2, 8, 32]) == 8.0
-        assert geometric_mean([1, 1, 1]) == 1.0
+        # A cube root via pow(x, 1/3) is not exact, so these need a tolerance
+        # rather than ==; geometric_mean([2, 8, 32]) is 7.999999999999999.
+        assert geometric_mean([1, 2, 4]) == pytest.approx(2.0)
+        assert geometric_mean([2, 8, 32]) == pytest.approx(8.0)
+        assert geometric_mean([1, 1, 1]) == pytest.approx(1.0)
         
     def test_geometric_mean_negative_error(self):
         """Test geometric mean with negative values."""
@@ -94,10 +98,13 @@ class TestQuantiles:
     
     def test_quartiles(self):
         """Test quartile calculation."""
+        # Linear interpolation, matching numpy.percentile's default and the
+        # values in quantile()'s own docstring. The old 3.0/8.0 came from a
+        # nearest-rank convention the code does not use.
         q1, q2, q3 = quartiles([1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
-        assert q1 == 3.0
-        assert q2 == 5.5
-        assert q3 == 8.0
+        assert q1 == pytest.approx(3.25)
+        assert q2 == pytest.approx(5.5)
+        assert q3 == pytest.approx(7.75)
         
     def test_hinges(self):
         """Test hinge calculation."""
@@ -108,9 +115,9 @@ class TestQuantiles:
     def test_quantile(self):
         """Test quantile calculation."""
         data = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
-        assert quantile(data, 0.25) == 3.0
-        assert quantile(data, 0.5) == 5.5
-        assert quantile(data, 0.75) == 8.0
+        assert quantile(data, 0.25) == pytest.approx(3.25)
+        assert quantile(data, 0.5) == pytest.approx(5.5)
+        assert quantile(data, 0.75) == pytest.approx(7.75)
         assert quantile(data, 0.0) == 1.0
         assert quantile(data, 1.0) == 10.0
         
@@ -189,13 +196,28 @@ class TestSpecialized:
     
     def test_angular_mean_degrees(self):
         """Test angular mean in degrees."""
-        assert abs(angular_mean([0, 90, 180, 270]) - 180.0) < 1e-10
-        assert abs(angular_mean([0, 120, 240]) - 120.0) < 1e-10
+        # Evenly spaced angles cancel to a zero resultant, so their mean
+        # direction is undefined -- the old expectations of 180 and 120 came
+        # from atan2 on floating-point noise.
+        with pytest.raises(ValueError):
+            angular_mean([0, 90, 180, 270])
+        with pytest.raises(ValueError):
+            angular_mean([0, 120, 240])
+
+        # Angles that do not cancel have a well-defined mean, including across
+        # the 0/360 wrap that an arithmetic mean gets wrong.
+        assert angular_mean([10, 20, 30]) == pytest.approx(20.0)
+        assert angular_mean([350, 10]) == pytest.approx(0.0)
         
     def test_angular_mean_radians(self):
         """Test angular mean in radians."""
+        # Same cancellation as the degrees case.
         angles_rad = [0, math.pi/2, math.pi, 3*math.pi/2]
-        assert abs(angular_mean(angles_rad, degrees=False) - math.pi) < 1e-10
+        with pytest.raises(ValueError):
+            angular_mean(angles_rad, degrees=False)
+
+        assert angular_mean([0.1, 0.2, 0.3], degrees=False) == pytest.approx(
+            0.2, abs=1e-9)
         
     def test_running_average(self):
         """Test running average calculation."""
@@ -244,9 +266,12 @@ class TestRobustStatistics:
     
     def test_winsorized_mean(self):
         """Test winsorized mean calculation."""
+        # Winsorizing replaces the k extreme values at each end with their
+        # nearest neighbour; it does not pull the mean down to 3.0. With n=7,
+        # k=1: [2, 2, 3, 4, 5, 100, 100] has mean 216/7.
         data = [1, 2, 3, 4, 5, 100, 200]
-        assert abs(winsorized_mean(data, 10) - 3.0) < 1e-10  # 10% winsorization
-        assert abs(winsorized_mean(data, 20) - 3.0) < 1e-10  # 20% winsorization
+        assert winsorized_mean(data, 10) == pytest.approx(216 / 7)
+        assert winsorized_mean(data, 20) == pytest.approx(216 / 7)
         
     def test_winsorized_mean_edge_cases(self):
         """Test winsorized mean edge cases."""
@@ -256,9 +281,11 @@ class TestRobustStatistics:
         
     def test_trimmed_mean(self):
         """Test trimmed mean calculation."""
+        # Trimming drops the k extremes at each end: [2, 3, 4, 5, 100] has
+        # mean 114/5 = 22.8, not 3.0.
         data = [1, 2, 3, 4, 5, 100, 200]
-        assert abs(trimmed_mean(data, 10) - 3.0) < 1e-10  # 10% trimming
-        assert abs(trimmed_mean(data, 20) - 3.0) < 1e-10  # 20% trimming
+        assert trimmed_mean(data, 10) == pytest.approx(22.8)
+        assert trimmed_mean(data, 20) == pytest.approx(22.8)
         
     def test_trimmed_mean_edge_cases(self):
         """Test trimmed mean edge cases."""
@@ -268,7 +295,8 @@ class TestRobustStatistics:
     def test_interquartile_range(self):
         """Test interquartile range calculation."""
         data = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
-        assert interquartile_range(data) == 5.0  # Q3 - Q1 = 8 - 3 = 5
+        # Q3 - Q1 = 7.75 - 3.25 with linear interpolation
+        assert interquartile_range(data) == pytest.approx(4.5)
         
     def test_range_value(self):
         """Test range calculation."""
@@ -294,31 +322,34 @@ class TestOrderStatistics:
     def test_percentile_rank(self):
         """Test percentile rank calculation."""
         data = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
-        assert percentile_rank(data, 5) == 40.0  # 5 is at 40th percentile
-        assert percentile_rank(data, 8) == 70.0  # 8 is at 70th percentile
-        assert percentile_rank(data, 1) == 0.0   # 1 is at 0th percentile
-        assert percentile_rank(data, 10) == 100.0  # 10 is at 100th percentile
+        # Midrank definition: (count below + half the count equal) / n * 100,
+        # which is what the function documents and implements.
+        assert percentile_rank(data, 5) == pytest.approx(45.0)
+        assert percentile_rank(data, 8) == pytest.approx(75.0)
+        assert percentile_rank(data, 1) == pytest.approx(5.0)
+        assert percentile_rank(data, 10) == pytest.approx(95.0)
         
     def test_percentile_rank_value_not_in_data(self):
         """Test percentile rank with value not in data."""
         data = [1, 2, 3, 4, 5]
-        assert percentile_rank(data, 2.5) == 25.0  # 2.5 is between 2 and 3
+        # Two of five values are below 2.5 and none equal it: 2/5 * 100.
+        assert percentile_rank(data, 2.5) == pytest.approx(40.0)
         
     def test_deciles(self):
         """Test deciles calculation."""
         data = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
         deciles_result = deciles(data)
         assert len(deciles_result) == 9  # 10th through 90th percentiles
-        assert deciles_result[0] == 1.5   # 10th percentile
-        assert deciles_result[4] == 5.5   # 50th percentile (median)
-        assert deciles_result[8] == 9.5   # 90th percentile
+        assert deciles_result[0] == pytest.approx(1.9)  # 10th, interpolated
+        assert deciles_result[4] == pytest.approx(5.5)  # 50th (median)
+        assert deciles_result[8] == pytest.approx(9.1)  # 90th, interpolated
         
     def test_percentile(self):
         """Test percentile calculation."""
         data = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
-        assert percentile(data, 25) == 3.0   # 25th percentile
-        assert percentile(data, 50) == 5.5   # 50th percentile (median)
-        assert percentile(data, 75) == 8.0   # 75th percentile
+        assert percentile(data, 25) == pytest.approx(3.25)  # linear interpolation
+        assert percentile(data, 50) == pytest.approx(5.5)   # median
+        assert percentile(data, 75) == pytest.approx(7.75)
         assert percentile(data, 0) == 1.0    # 0th percentile (min)
         assert percentile(data, 100) == 10.0  # 100th percentile (max)
         
@@ -368,9 +399,11 @@ class TestCentralTendencyAlternatives:
     
     def test_winsorized_median(self):
         """Test winsorized median calculation."""
+        # Winsorizing only touches the tails, so the middle value of seven
+        # points stays the 4th, which is 4.0.
         data = [1, 2, 3, 4, 5, 100, 200]
-        assert winsorized_median(data, 10) == 3.0  # 10% winsorization
-        assert winsorized_median(data, 20) == 3.0  # 20% winsorization
+        assert winsorized_median(data, 10) == pytest.approx(4.0)
+        assert winsorized_median(data, 20) == pytest.approx(4.0)
         
     def test_midhinge(self):
         """Test midhinge calculation."""
@@ -398,9 +431,12 @@ class TestProbabilityAndDistribution:
         
     def test_t_score(self):
         """Test t-score calculation."""
+        # This function returns a standardised score, not the T-scale that is
+        # centred on 50 with an SD of 10. At the mean it is therefore 0.0,
+        # which is what its own docstring shows.
         data = [1, 2, 3, 4, 5]
-        t = t_score(data, 3)
-        assert abs(t - 50.0) < 1e-10  # 3 is the mean, so t-score should be 50
+        assert t_score(data, 3) == pytest.approx(0.0)
+        assert t_score(data, 5) == pytest.approx(1.2649110640673518)
         
     def test_percentile_from_z_score(self):
         """Test percentile from z-score calculation."""
@@ -429,8 +465,10 @@ class TestProbabilityAndDistribution:
         
     def test_confidence_interval_proportion(self):
         """Test confidence interval for proportion calculation."""
+        # The normal-approximation (Wald) interval for 8/10 runs past 1 and is
+        # clamped, so the upper bound can equal 1.0 exactly.
         ci_lower, ci_upper = confidence_interval_proportion(8, 10, 0.95)
-        assert 0.0 < ci_lower < ci_upper < 1.0
+        assert 0.0 < ci_lower < ci_upper <= 1.0
         
         # Test edge cases
         ci_lower, ci_upper = confidence_interval_proportion(0, 10, 0.95)

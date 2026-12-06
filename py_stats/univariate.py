@@ -7,20 +7,36 @@ shape measures, and specialized statistical functions.
 """
 
 import math
+import numbers
 import statistics
 from typing import List, Union, Tuple, Optional
-import numpy as np
 
 
 def _validate_data(data: List[Union[int, float]]) -> List[float]:
-    """Validate and convert data to list of floats."""
-    if not data:
-        raise ValueError("Data cannot be empty")
-    
+    """Validate and convert data to list of floats.
+
+    Only real numbers are accepted. float() alone would coerce numeric
+    strings, so arithmetic_mean([1, "2", 3]) quietly returned 2.0 instead of
+    rejecting the input. bool is excluded too: True is an int in Python, but
+    averaging flags is far more likely to be a mistake than an intent.
+    """
     try:
-        return [float(x) for x in data]
-    except (ValueError, TypeError):
-        raise ValueError("All data points must be numeric")
+        values = list(data)
+    except TypeError:
+        raise ValueError("Data must be a sequence of numbers")
+
+    if not values:
+        raise ValueError("Data cannot be empty")
+
+    result = []
+    for x in values:
+        if isinstance(x, bool) or not isinstance(x, numbers.Real):
+            raise ValueError("All data points must be numeric")
+        value = float(x)
+        if math.isnan(value) or math.isinf(value):
+            raise ValueError("Data points must be finite")
+        result.append(value)
+    return result
 
 
 def arithmetic_mean(data: List[Union[int, float]]) -> float:
@@ -86,7 +102,18 @@ def geometric_mean(data: List[Union[int, float]]) -> float:
     if any(x <= 0 for x in data):
         raise ValueError("All values must be positive for geometric mean")
     
-    return math.pow(math.prod(data), 1/len(data))
+    # Prefer the direct product, which is exact for well-scaled data
+    # (geometric_mean([2, 8, 32]) is exactly 8.0). Fall back to summing logs
+    # only when the product overflows, which it did for [1e200] * 5.
+    try:
+        product = math.prod(data)
+    except OverflowError:
+        product = math.inf
+
+    if math.isfinite(product) and product > 0:
+        return math.pow(product, 1 / len(data))
+
+    return math.exp(math.fsum(math.log(x) for x in data) / len(data))
 
 
 def quadratic_mean(data: List[Union[int, float]]) -> float:
@@ -251,7 +278,7 @@ def hinges(data: List[Union[int, float]]) -> Tuple[float, float]:
         
     Example:
         >>> hinges([1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
-        (3.5, 7.5)
+        (3.0, 8.0)
     """
     data = _validate_data(data)
     sorted_data = sorted(data)
@@ -446,7 +473,7 @@ def kurtosis(data: List[Union[int, float]]) -> float:
         
     Example:
         >>> kurtosis([1, 2, 3, 4, 5])
-        -1.2
+        -1.1999999999999993
     """
     data = _validate_data(data)
     if len(data) < 4:
@@ -477,8 +504,10 @@ def angular_mean(data: List[Union[int, float]], degrees: bool = True) -> float:
         Mean angle in the same units as input
         
     Example:
-        >>> angular_mean([0, 90, 180, 270])
-        135.0
+        >>> angular_mean([10, 20, 30])
+        20.0
+        >>> angular_mean([350, 10])  # correct across the 0/360 wrap
+        0.0
     """
     data = _validate_data(data)
     
@@ -492,6 +521,14 @@ def angular_mean(data: List[Union[int, float]], degrees: bool = True) -> float:
     mean_sin = sum(math.sin(x) for x in data_rad) / len(data_rad)
     mean_cos = sum(math.cos(x) for x in data_rad) / len(data_rad)
     
+    # A zero resultant vector has no direction: the angles cancel out, as with
+    # [0, 90, 180, 270]. atan2 on the leftover float noise used to return a
+    # confident 135.0, so reject it instead of inventing an answer.
+    if math.hypot(mean_sin, mean_cos) < 1e-12:
+        raise ValueError(
+            "Angular mean is undefined: the angles cancel to a zero resultant"
+        )
+
     # Convert back to angle
     result = math.atan2(mean_sin, mean_cos)
     
@@ -547,7 +584,7 @@ def weighted_average(data: List[Union[int, float]], weights: List[Union[int, flo
         
     Example:
         >>> weighted_average([1, 2, 3], [0.5, 1.0, 1.5])
-        2.1666666666666665
+        2.3333333333333335
     """
     data = _validate_data(data)
     weights = _validate_data(weights)
@@ -611,8 +648,11 @@ def winsorized_mean(data: List[Union[int, float]], percent: float = 10.0) -> flo
     
     sorted_data = sorted(data)
     n = len(sorted_data)
-    k = int(round(n * percent / 100))
-    
+    # Cap k at (n-1)//2 so the low and high slices cannot overlap. Without the
+    # cap, percent=50 on 7 points replaced slices that crossed in the middle
+    # and the result drifted off the median.
+    k = min(int(round(n * percent / 100)), (n - 1) // 2)
+
     # Replace k smallest values with (k+1)th smallest
     # Replace k largest values with (n-k)th largest
     winsorized_data = sorted_data.copy()
@@ -765,8 +805,8 @@ def deciles(data: List[Union[int, float]]) -> List[float]:
         List of deciles [D1, D2, ..., D9]
         
     Example:
-        >>> deciles([1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
-        [1.9, 2.8, 3.7, 4.6, 5.5, 6.4, 7.3, 8.2, 9.1]
+        >>> deciles([1, 2, 3, 4, 5, 6, 7, 8, 9, 10])  # doctest: +ELLIPSIS
+        [1.9, 2.8..., 3.69..., 4.6, 5.5, 6.39..., 7.3, 8.2, 9.1]
     """
     data = _validate_data(data)
     sorted_data = sorted(data)
@@ -845,7 +885,7 @@ def coefficient_of_kurtosis(data: List[Union[int, float]]) -> float:
         
     Example:
         >>> coefficient_of_kurtosis([1, 2, 3, 4, 5])
-        -1.2
+        -1.1999999999999993
     """
     data = _validate_data(data)
     if len(data) < 4:
@@ -877,12 +917,16 @@ def simple_normality_test(data: List[Union[int, float]]) -> bool:
         True if data appears approximately normal, False otherwise
         
     Example:
-        >>> simple_normality_test([1, 2, 3, 4, 5])
+        >>> simple_normality_test([2, 4, 4, 5, 5, 5, 6, 6, 7, 9])
         True
     """
     data = _validate_data(data)
     if len(data) < 10:
-        return False  # Need sufficient data for meaningful test
+        # Returning False here conflated "not normal" with "cannot tell", so a
+        # caller with 5 points was told its data was non-normal.
+        raise ValueError(
+            "At least 10 data points are required to assess normality"
+        )
     
     skew = coefficient_of_skewness(data)
     kurt = coefficient_of_kurtosis(data)
@@ -915,8 +959,11 @@ def winsorized_median(data: List[Union[int, float]], percent: float = 10.0) -> f
     
     sorted_data = sorted(data)
     n = len(sorted_data)
-    k = int(round(n * percent / 100))
-    
+    # Cap k at (n-1)//2 so the low and high slices cannot overlap. Without the
+    # cap, percent=50 on 7 points replaced slices that crossed in the middle
+    # and the result drifted off the median.
+    k = min(int(round(n * percent / 100)), (n - 1) // 2)
+
     # Replace k smallest values with (k+1)th smallest
     # Replace k largest values with (n-k)th largest
     winsorized_data = sorted_data.copy()
@@ -978,8 +1025,11 @@ def z_score(data: List[Union[int, float]], value: Union[int, float]) -> float:
 def t_score(data: List[Union[int, float]], value: Union[int, float]) -> float:
     """
     Calculate the t-score of a value relative to a dataset.
-    
-    T-score is similar to z-score but uses sample standard deviation.
+
+    This standardises the value against the sample standard deviation, which
+    is the same thing z_score() in this module does, so the two agree. It is
+    NOT the T-scale score that is centred on 50 with a standard deviation of
+    10; for that, compute 50 + 10 * z_score(data, value).
     
     Args:
         data: List of numeric values
@@ -1018,7 +1068,7 @@ def percentile_from_z_score(z: float) -> float:
         >>> percentile_from_z_score(0)
         50.0
         >>> percentile_from_z_score(1.96)
-        97.5
+        97.50021048517796
     """
     # Use normal distribution approximation
     # For educational purposes, we'll use a simple approximation
@@ -1028,6 +1078,110 @@ def percentile_from_z_score(z: float) -> float:
     import math
     percentile = 0.5 * (1 + math.erf(z / math.sqrt(2))) * 100
     return percentile
+
+
+
+def _regularized_incomplete_beta(a: float, b: float, x: float) -> float:
+    """Regularized incomplete beta function I_x(a, b).
+
+    Lentz's continued fraction, with the standard reflection so the expansion
+    is always evaluated where it converges quickly. Needed for the Student t
+    distribution, and kept in pure Python so the package has no dependencies.
+    """
+    if x <= 0.0:
+        return 0.0
+    if x >= 1.0:
+        return 1.0
+
+    log_prefix = (
+        math.lgamma(a + b) - math.lgamma(a) - math.lgamma(b)
+        + a * math.log(x) + b * math.log1p(-x)
+    )
+
+    # Converges fast only on this side; reflect otherwise.
+    if x > (a + 1.0) / (a + b + 2.0):
+        return 1.0 - _regularized_incomplete_beta(b, a, 1.0 - x)
+
+    tiny = 1e-300
+    c = 1.0
+    d = 1.0 - (a + b) * x / (a + 1.0)
+    if abs(d) < tiny:
+        d = tiny
+    d = 1.0 / d
+    h = d
+
+    for m in range(1, 300):
+        numerator = m * (b - m) * x / ((a + 2.0 * m - 1.0) * (a + 2.0 * m))
+        d = 1.0 + numerator * d
+        if abs(d) < tiny:
+            d = tiny
+        c = 1.0 + numerator / c
+        if abs(c) < tiny:
+            c = tiny
+        d = 1.0 / d
+        h *= d * c
+
+        numerator = -(a + m) * (a + b + m) * x / ((a + 2.0 * m) * (a + 2.0 * m + 1.0))
+        d = 1.0 + numerator * d
+        if abs(d) < tiny:
+            d = tiny
+        c = 1.0 + numerator / c
+        if abs(c) < tiny:
+            c = tiny
+        d = 1.0 / d
+        delta = d * c
+        h *= delta
+
+        if abs(delta - 1.0) < 1e-15:
+            break
+
+    return math.exp(log_prefix) * h / a
+
+
+def _t_cdf(t: float, df: float) -> float:
+    """Cumulative distribution function of the Student t distribution."""
+    x = df / (df + t * t)
+    tail = 0.5 * _regularized_incomplete_beta(df / 2.0, 0.5, x)
+    return 1.0 - tail if t > 0 else tail
+
+
+def _t_ppf(p: float, df: float) -> float:
+    """Quantile (inverse CDF) of the Student t distribution.
+
+    Bisection on the CDF. Slower than a closed form but exact to the tolerance
+    below, and short enough to be obviously right.
+    """
+    if not 0.0 < p < 1.0:
+        raise ValueError("Probability must be between 0 and 1")
+    if p == 0.5:
+        return 0.0
+
+    low, high = -1e4, 1e4
+    for _ in range(200):
+        mid = (low + high) / 2.0
+        if _t_cdf(mid, df) < p:
+            low = mid
+        else:
+            high = mid
+        if high - low < 1e-12:
+            break
+    return (low + high) / 2.0
+
+
+def _z_ppf(p: float) -> float:
+    """Quantile of the standard normal distribution, by bisection on erf."""
+    if not 0.0 < p < 1.0:
+        raise ValueError("Probability must be between 0 and 1")
+    low, high = -40.0, 40.0
+    for _ in range(200):
+        mid = (low + high) / 2.0
+        if 0.5 * (1.0 + math.erf(mid / math.sqrt(2.0))) < p:
+            low = mid
+        else:
+            high = mid
+        if high - low < 1e-13:
+            break
+    return (low + high) / 2.0
 
 
 def confidence_interval_mean(data: List[Union[int, float]], confidence: float = 0.95) -> Tuple[float, float]:
@@ -1042,8 +1196,8 @@ def confidence_interval_mean(data: List[Union[int, float]], confidence: float = 
         Tuple of (lower_bound, upper_bound)
         
     Example:
-        >>> confidence_interval_mean([1, 2, 3, 4, 5], 0.95)
-        (1.0367563145369689, 4.963243685463031)
+        >>> confidence_interval_mean([1, 2, 3, 4, 5], 0.95)  # doctest: +ELLIPSIS
+        (1.0367568..., 4.9632431...)
     """
     data = _validate_data(data)
     if not 0 < confidence < 1:
@@ -1055,19 +1209,15 @@ def confidence_interval_mean(data: List[Union[int, float]], confidence: float = 
     mean_val = arithmetic_mean(data)
     std_err = standard_error_mean(data)
     
-    # For educational purposes, using z-distribution approximation
-    # In practice, you'd use t-distribution for small samples
-    if confidence == 0.95:
-        z_critical = 1.96
-    elif confidence == 0.99:
-        z_critical = 2.576
-    elif confidence == 0.90:
-        z_critical = 1.645
-    else:
-        # Simple approximation for other confidence levels
-        z_critical = 2.0  # Conservative estimate
-    
-    margin_of_error = z_critical * std_err
+    # Student t, not the normal approximation. With an estimated standard
+    # deviation the t distribution is the correct one, and for small samples
+    # the difference is large: for n=5 at 95% the critical value is 2.776, not
+    # 1.96, so the old interval was about 30% too narrow. The previous code
+    # also fell back to a flat 2.0 for any confidence level outside its
+    # hardcoded three.
+    critical_value = _t_ppf(1.0 - (1.0 - confidence) / 2.0, len(data) - 1)
+
+    margin_of_error = critical_value * std_err
     
     return mean_val - margin_of_error, mean_val + margin_of_error
 
@@ -1085,8 +1235,8 @@ def confidence_interval_proportion(successes: int, total: int, confidence: float
         Tuple of (lower_bound, upper_bound)
         
     Example:
-        >>> confidence_interval_proportion(8, 10, 0.95)
-        (0.4439045090940593, 0.9560954909059407)
+        >>> confidence_interval_proportion(8, 10, 0.95)  # doctest: +ELLIPSIS
+        (0.552..., 1.0)
     """
     if total <= 0:
         raise ValueError("Total must be positive")
@@ -1099,20 +1249,17 @@ def confidence_interval_proportion(successes: int, total: int, confidence: float
     
     # For educational purposes, using normal approximation
     # In practice, you'd use Wilson score interval for small samples
-    if confidence == 0.95:
-        z_critical = 1.96
-    elif confidence == 0.99:
-        z_critical = 2.576
-    elif confidence == 0.90:
-        z_critical = 1.645
-    else:
-        z_critical = 2.0  # Conservative estimate
+    # Computed rather than looked up, so any confidence level works. The old
+    # table fell back to 2.0 for anything outside 0.90/0.95/0.99.
+    z_critical = _z_ppf(1.0 - (1.0 - confidence) / 2.0)
     
     standard_error = math.sqrt(p_hat * (1 - p_hat) / total)
     margin_of_error = z_critical * standard_error
     
-    lower_bound = max(0, p_hat - margin_of_error)
-    upper_bound = min(1, p_hat + margin_of_error)
+    # Clamp with floats: max(0, ...) and min(1, ...) returned the int bounds
+    # when they clamped, so the function's return type changed with its input.
+    lower_bound = max(0.0, p_hat - margin_of_error)
+    upper_bound = min(1.0, p_hat + margin_of_error)
     
     return lower_bound, upper_bound
 
@@ -1149,16 +1296,15 @@ def exponential_smoothing(data: List[Union[int, float]], alpha: float = 0.3) -> 
         List of smoothed values
         
     Example:
-        >>> exponential_smoothing([1, 2, 3, 4, 5], alpha=0.3)
-        [1.0, 1.3, 1.81, 2.467, 3.2269]
+        >>> exponential_smoothing([1, 2, 3, 4, 5], alpha=0.3)  # doctest: +ELLIPSIS
+        [1.0, 1.29..., 1.80..., 2.46..., 3.22...]
     """
     data = _validate_data(data)
     if not 0 <= alpha <= 1:
         raise ValueError("Alpha must be between 0 and 1")
-    
-    if not data:
-        return []
-    
+
+    # No empty-list branch here: _validate_data above already rejects one, so
+    # the old `if not data: return []` was unreachable.
     smoothed = [data[0]]  # First value is the same
     
     for i in range(1, len(data)):

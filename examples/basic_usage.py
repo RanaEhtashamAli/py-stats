@@ -67,8 +67,17 @@ def main():
     print(f"Kurtosis of {skewed_data}: {ps.kurtosis(skewed_data):.4f}")
     
     print("\n1.6 SPECIALIZED FUNCTIONS")
-    angles = [0, 90, 180, 270]
+    # Angles near the 0/360 wrap, where an ordinary mean gives 180 and the
+    # angular mean correctly gives 0.
+    angles = [350, 355, 5, 10]
     print(f"Angular mean of {angles} degrees: {ps.angular_mean(angles):.2f}")
+    print(f"  (an arithmetic mean would say {sum(angles) / len(angles):.2f})")
+
+    # Evenly spaced angles cancel out, so their mean direction is undefined.
+    try:
+        ps.angular_mean([0, 90, 180, 270])
+    except ValueError as exc:
+        print(f"Angular mean of [0, 90, 180, 270]: {exc}")
     
     print(f"Running average of {data1} (window=3): {ps.running_average(data1, 3)}")
     

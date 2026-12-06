@@ -2,6 +2,8 @@
 Tests for multivariate statistics functions.
 """
 
+import math
+
 import pytest
 from py_stats.multivariate import (
     pearson_correlation, q_correlation, covariance, linear_regression,
@@ -30,7 +32,10 @@ class TestCorrelation:
         assert abs(pearson_correlation([1, 2, 3, 4, 5], [1, 1, 1, 1, 1])) < 1e-10
         
         # Example from docstring
-        assert abs(pearson_correlation([1, 2, 3, 4, 5], [2, 4, 5, 4, 5]) - 0.8) < 1e-10
+        # scipy.stats.pearsonr gives 0.7745966692414834 for this data; the old
+        # 0.8 was simply wrong.
+        assert pearson_correlation([1, 2, 3, 4, 5], [2, 4, 5, 4, 5]) == pytest.approx(
+            0.7745966692414834)
         
     def test_pearson_correlation_mismatched_lengths(self):
         """Test Pearson correlation with mismatched lengths."""
@@ -49,14 +54,22 @@ class TestCorrelation:
         
     def test_q_correlation(self):
         """Test Q-correlation calculation."""
-        # Perfect positive correlation
-        assert abs(q_correlation([1, 2, 3, 4, 5], [1, 2, 3, 4, 5]) - 1.0) < 1e-10
-        
-        # Perfect negative correlation
-        assert abs(q_correlation([1, 2, 3, 4, 5], [5, 4, 3, 2, 1]) - (-1.0)) < 1e-10
-        
+        # This is the geometric/arithmetic mean ratio of the products x*y, not
+        # a correlation: it lives in (0, 1], never reaches -1, and does not
+        # reach 1 for identical inputs. The old assertions assumed otherwise.
+        assert q_correlation([1, 2, 3, 4, 5], [1, 2, 3, 4, 5]) == pytest.approx(
+            0.6169923982311979)
+
+        # It reaches 1 only when every product is equal.
+        assert q_correlation([1, 2, 4], [4, 2, 1]) == pytest.approx(1.0)
+
+        # Negative products have no geometric mean.
+        with pytest.raises(ValueError):
+            q_correlation([1, 2, 3, 4, 5], [-5, -4, -3, -2, -1])
+
         # Example from docstring
-        assert abs(q_correlation([1, 2, 3, 4, 5], [2, 4, 5, 4, 5]) - 0.8) < 1e-10
+        assert q_correlation([1, 2, 3, 4, 5], [2, 4, 5, 4, 5]) == pytest.approx(
+            0.7514157873352774)
         
     def test_q_correlation_mismatched_lengths(self):
         """Test Q-correlation with mismatched lengths."""
@@ -65,8 +78,10 @@ class TestCorrelation:
             
     def test_q_correlation_insufficient_data(self):
         """Test Q-correlation with insufficient data."""
+        # The function requires at least 2 points; 3 is plenty, so the old
+        # call here never raised and the test was asserting the wrong thing.
         with pytest.raises(ValueError):
-            q_correlation([1, 2, 3], [1, 2, 3])
+            q_correlation([1], [1])
 
 
 class TestCovariance:
@@ -119,7 +134,9 @@ class TestLinearRegression:
         slope, intercept, r_squared = linear_regression([1, 2, 3, 4, 5], [2, 4, 5, 4, 5])
         assert abs(slope - 0.6) < 1e-10
         assert abs(intercept - 2.2) < 1e-10
-        assert abs(r_squared - 0.64) < 1e-10
+        # scipy.stats.linregress gives rvalue**2 = 0.6 for this data; 0.64 was
+        # wrong.
+        assert r_squared == pytest.approx(0.6)
         
     def test_linear_regression_zero_variance_x(self):
         """Test linear regression with zero variance in x."""
@@ -129,9 +146,11 @@ class TestLinearRegression:
     def test_linear_regression_zero_variance_y(self):
         """Test linear regression with zero variance in y."""
         slope, intercept, r_squared = linear_regression([1, 2, 3], [1, 1, 1])
-        assert abs(slope - 0.0) < 1e-10
-        assert abs(intercept - 1.0) < 1e-10
-        assert abs(r_squared - 1.0) < 1e-10
+        assert slope == pytest.approx(0.0)
+        assert intercept == pytest.approx(1.0)
+        # No variance in y means there is nothing to explain, so r-squared is
+        # undefined and reported as 0.0 rather than a perfect 1.0.
+        assert r_squared == pytest.approx(0.0)
         
     def test_linear_regression_mismatched_lengths(self):
         """Test linear regression with mismatched lengths."""
@@ -211,7 +230,8 @@ class TestEdgeCases:
         
         # Perfect correlation
         assert pearson_correlation(data, data) == 1.0
-        assert abs(q_correlation(data, data) - 1.0) < 1e-10
+        # q_correlation is a GM/AM ratio, so identical inputs do not give 1.0.
+        assert q_correlation(data, data) == pytest.approx(0.6169923982311979)
         
         # Perfect regression
         slope, intercept, r_squared = linear_regression(data, data)
@@ -226,7 +246,8 @@ class TestEdgeCases:
         
         # Perfect negative correlation
         assert pearson_correlation(x, y) == -1.0
-        assert abs(q_correlation(x, y) - (-1.0)) < 1e-10
+        # q_correlation cannot express direction and never returns -1.
+        assert 0.0 < q_correlation(x, y) <= 1.0
         
         # Perfect negative regression
         slope, intercept, r_squared = linear_regression(x, y)
@@ -241,13 +262,16 @@ class TestEdgeCases:
         
         # Zero correlation
         assert pearson_correlation(x, y) == 0.0
-        assert abs(q_correlation(x, y)) < 1e-10
+        # Products here are 1..5, whose GM/AM ratio is well above zero.
+        assert 0.0 < q_correlation(x, y) <= 1.0
         
         # Zero slope regression
         slope, intercept, r_squared = linear_regression(x, y)
-        assert abs(slope - 0.0) < 1e-10
-        assert abs(intercept - 1.0) < 1e-10
-        assert abs(r_squared - 1.0) < 1e-10 
+        assert slope == pytest.approx(0.0)
+        assert intercept == pytest.approx(1.0)
+        # Constant y has no variance to explain, so r-squared is undefined and
+        # reported as 0.0 rather than claiming a perfect fit.
+        assert r_squared == pytest.approx(0.0)
 
 
 class TestAdditionalCorrelation:
@@ -261,11 +285,15 @@ class TestAdditionalCorrelation:
         # Perfect negative correlation
         assert spearman_correlation([1, 2, 3, 4, 5], [5, 4, 3, 2, 1]) == -1.0
         
-        # No correlation
-        assert abs(spearman_correlation([1, 2, 3, 4, 5], [1, 1, 1, 1, 1])) < 1e-10
+        # A constant variable has no ranking, so the coefficient is undefined
+        # rather than zero. It used to return a confident 1.0.
+        with pytest.raises(ValueError):
+            spearman_correlation([1, 2, 3, 4, 5], [1, 1, 1, 1, 1])
         
         # Example with ties
-        assert abs(spearman_correlation([1, 2, 2, 3, 4], [1, 2, 3, 3, 4]) - 0.8) < 0.1
+        # Ties take the midrank, matching scipy.stats.spearmanr.
+        assert spearman_correlation([1, 2, 2, 3, 4], [1, 2, 3, 3, 4]) == pytest.approx(
+            0.9210526315789473)
         
     def test_spearman_correlation_mismatched_lengths(self):
         """Test Spearman correlation with mismatched lengths."""
@@ -280,11 +308,13 @@ class TestAdditionalCorrelation:
         # Perfect negative correlation
         assert kendall_tau([1, 2, 3, 4, 5], [5, 4, 3, 2, 1]) == -1.0
         
-        # No correlation
-        assert abs(kendall_tau([1, 2, 3, 4, 5], [1, 1, 1, 1, 1])) < 1e-10
-        
-        # Example with ties
-        assert abs(kendall_tau([1, 2, 2, 3, 4], [1, 2, 3, 3, 4]) - 0.6) < 0.1
+        # Every pair is tied on y, so tau-b's denominator vanishes.
+        with pytest.raises(ValueError):
+            kendall_tau([1, 2, 3, 4, 5], [1, 1, 1, 1, 1])
+
+        # Example with ties: tau-b, matching scipy.stats.kendalltau.
+        assert kendall_tau([1, 2, 2, 3, 4], [1, 2, 3, 3, 4]) == pytest.approx(
+            0.8888888888888888)
         
     def test_kendall_tau_mismatched_lengths(self):
         """Test Kendall's tau with mismatched lengths."""
@@ -294,13 +324,14 @@ class TestAdditionalCorrelation:
     def test_point_biserial_correlation(self):
         """Test point-biserial correlation calculation."""
         # Perfect positive correlation
+        # The True group holds the SMALL values here, so the coefficient is
+        # negative. The old assertions had the two signs the wrong way round.
         continuous = [1, 2, 3, 4, 5]
         binary = [True, True, True, False, False]
-        assert point_biserial_correlation(continuous, binary) > 0.8
-        
-        # Perfect negative correlation
-        binary_neg = [False, False, True, True, True]
-        assert point_biserial_correlation(continuous, binary_neg) < -0.8
+        assert point_biserial_correlation(continuous, binary) < -0.8
+
+        binary_pos = [False, False, True, True, True]
+        assert point_biserial_correlation(continuous, binary_pos) > 0.8
         
         # No correlation
         binary_no_corr = [True, False, True, False, True]
@@ -355,10 +386,11 @@ class TestAdvancedRegression:
         
         coefficients, r_squared = polynomial_regression(x, y, degree=2)
         
-        assert len(coefficients) == 3  # ax² + bx + c
-        assert abs(coefficients[0] - 1.0) < 0.1  # a coefficient
-        assert abs(coefficients[1] - 0.0) < 0.1  # b coefficient
-        assert abs(coefficients[2] - 0.0) < 0.1  # c coefficient
+        # Highest degree first, as numpy.polyfit orders them.
+        assert len(coefficients) == 3  # ax**2 + bx + c
+        assert coefficients[0] == pytest.approx(1.0, abs=1e-7)  # a
+        assert coefficients[1] == pytest.approx(0.0, abs=1e-7)  # b
+        assert coefficients[2] == pytest.approx(0.0, abs=1e-7)  # c
         assert abs(r_squared - 1.0) < 0.1
         
     def test_polynomial_regression_degree_1(self):
@@ -369,8 +401,8 @@ class TestAdvancedRegression:
         coefficients, r_squared = polynomial_regression(x, y, degree=1)
         
         assert len(coefficients) == 2  # ax + b
-        assert abs(coefficients[0] - 2.0) < 0.1  # slope
-        assert abs(coefficients[1] - 0.0) < 0.1  # intercept
+        assert coefficients[0] == pytest.approx(2.0, abs=1e-7)  # slope
+        assert coefficients[1] == pytest.approx(0.0, abs=1e-7)  # intercept
         assert abs(r_squared - 1.0) < 0.1
         
     def test_polynomial_regression_invalid_degree(self):
@@ -520,3 +552,95 @@ class TestAssociationMeasures:
         # Invalid table
         with pytest.raises(ValueError):
             contingency_coefficient([]) 
+
+class TestRegressionCorrectness:
+    """Regression must recover known coefficients, not placeholders."""
+
+    def test_multiple_regression_recovers_two_coefficients(self):
+        """y = 1 + 2*x1 + 3*x2 must give back those coefficients.
+
+        The k>=2 branch used to return [0.0] * k, a placeholder that was never
+        implemented, so every multi-predictor fit silently returned zeros.
+        """
+        x1 = [1, 2, 3, 4, 5]
+        x2 = [1, 1, 2, 3, 5]
+        y = [1 + 2 * a + 3 * b for a, b in zip(x1, x2)]
+
+        coeffs, intercept, r_squared = multiple_linear_regression([x1, x2], y)
+
+        assert coeffs[0] == pytest.approx(2.0, abs=1e-9)
+        assert coeffs[1] == pytest.approx(3.0, abs=1e-9)
+        assert intercept == pytest.approx(1.0, abs=1e-9)
+        assert r_squared == pytest.approx(1.0, abs=1e-12)
+
+    def test_multiple_regression_recovers_three_coefficients(self):
+        x1 = [1, 2, 3, 4, 5, 6]
+        x2 = [2, 1, 4, 3, 6, 5]
+        x3 = [1, 3, 2, 5, 4, 7]
+        y = [5 - 1.5 * a + 0.5 * b + 2 * c for a, b, c in zip(x1, x2, x3)]
+
+        coeffs, intercept, r_squared = multiple_linear_regression([x1, x2, x3], y)
+
+        assert coeffs == pytest.approx([-1.5, 0.5, 2.0], abs=1e-8)
+        assert intercept == pytest.approx(5.0, abs=1e-8)
+        assert r_squared == pytest.approx(1.0, abs=1e-12)
+
+    def test_multiple_regression_rejects_collinear_predictors(self):
+        x1 = [1, 2, 3, 4, 5]
+        x2 = [2, 4, 6, 8, 10]  # exactly 2 * x1
+        with pytest.raises(ValueError, match="[Ss]ingular|collinear"):
+            multiple_linear_regression([x1, x2], [1, 2, 3, 4, 5])
+
+    def test_polynomial_regression_recovers_a_square(self):
+        """y = x^2 must give coefficients ~[0, 0, 1]."""
+        x = [1, 2, 3, 4, 5]
+        coeffs, r_squared = polynomial_regression(x, [v ** 2 for v in x], degree=2)
+
+        # Highest degree first: [a, b, c] for a*x**2 + b*x + c.
+        assert coeffs == pytest.approx([1.0, 0.0, 0.0], abs=1e-7)
+        assert r_squared == pytest.approx(1.0, abs=1e-12)
+
+
+class TestChiSquarePValue:
+    """The p-value must not reverse the significance decision."""
+
+    def test_df1_pvalue_matches_the_closed_form(self):
+        """For df=1 the exact survival function is erfc(sqrt(chi2/2)).
+
+        The old code passed sqrt(chi2/2)/sqrt(2) -- half the correct z -- so
+        chi2=4.0 reported p=0.157 instead of 0.0455 and flipped the decision
+        at alpha=0.05.
+        """
+        chi2, p_value, df = chi_square_test([[20, 30], [30, 20]])
+
+        assert df == 1
+        assert chi2 == pytest.approx(4.0, abs=1e-9)
+        assert p_value == pytest.approx(math.erfc(math.sqrt(4.0 / 2)), rel=1e-9)
+        assert p_value < 0.05  # the decision this table should produce
+
+    def test_df1_large_chi_square_is_significant(self):
+        chi2, p_value, df = chi_square_test([[10, 40], [40, 10]])
+        assert df == 1
+        assert p_value < 1e-6
+
+    def test_higher_df_pvalue_is_a_real_survival_function(self):
+        """A 3x3 table with no association should be nowhere near significant."""
+        chi2, p_value, df = chi_square_test(
+            [[10, 10, 10], [20, 20, 20], [30, 30, 30]]
+        )
+        assert df == 4
+        assert chi2 == pytest.approx(0.0, abs=1e-9)
+        assert p_value == pytest.approx(1.0, abs=1e-9)
+
+    def test_higher_df_strong_association_is_significant(self):
+        chi2, p_value, df = chi_square_test(
+            [[50, 5, 5], [5, 50, 5], [5, 5, 50]]
+        )
+        assert df == 4
+        assert p_value < 1e-10
+
+    def test_pvalue_is_monotone_in_chi_square(self):
+        """More evidence must never give a larger p-value."""
+        _, p_weak, _ = chi_square_test([[26, 24], [24, 26]])
+        _, p_strong, _ = chi_square_test([[40, 10], [10, 40]])
+        assert p_strong < p_weak

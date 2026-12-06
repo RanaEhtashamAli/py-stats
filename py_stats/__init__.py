@@ -77,6 +77,7 @@ from .multivariate import (
     # Correlation
     pearson_correlation,
     q_correlation,
+    product_concentration_ratio,
     spearman_correlation,
     kendall_tau,
     point_biserial_correlation,
@@ -165,6 +166,7 @@ __all__ = [
     # Multivariate functions
     "pearson_correlation",
     "q_correlation",
+    "product_concentration_ratio",
     "spearman_correlation",
     "kendall_tau",
     "point_biserial_correlation",

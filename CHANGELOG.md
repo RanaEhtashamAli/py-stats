@@ -17,6 +17,14 @@ value, and one return order changed. Read "Breaking changes" before upgrading.
 
 ### Breaking changes
 
+- `q_correlation` is now **Yule's Q**, the standard association measure for
+  two binary variables, returning -1 to 1. The old implementation had nothing
+  to do with correlation: it returned 0.62 for perfectly correlated data and
+  0.97 for perfectly anti-correlated data, and could never go negative. It
+  lives on as `product_concentration_ratio`, unchanged, so existing callers
+  can switch name and keep their numbers. Passing continuous data to
+  `q_correlation` now raises, which is how you will find the call sites.
+
 - `polynomial_regression` returns coefficients **highest degree first**, like
   `numpy.polyfit`: `[a, b, c]` for `a*x**2 + b*x + c`. They were previously
   lowest-degree-first, and the order was undocumented.
@@ -72,7 +80,8 @@ value, and one return order changed. Read "Breaking changes" before upgrading.
   reported R-squared as an int `0` for constant y.
 - `chi_square_test` raised `IndexError` from inside its expected-frequency
   loop for a ragged table, and accepted negative frequencies.
-- `q_correlation` raised `math domain error` for any negative product.
+- `product_concentration_ratio` (the old `q_correlation`) raised a bare
+  `math domain error` for any negative product, and overflowed for large ones.
 - `confidence_interval_proportion` returned an `int` bound when it clamped, so
   the return type changed with the data.
 - Input validation rejects `NaN` and infinity, which previously propagated
@@ -80,11 +89,8 @@ value, and one return order changed. Read "Breaking changes" before upgrading.
 
 ### Changed
 
-- `q_correlation` is documented for what it computes: the geometric-to-
-  arithmetic mean ratio of the products `x*y`, which lies in `(0, 1]`. It is
-  **not** a correlation coefficient -- it cannot express direction and does
-  not reach 1 for identical inputs. Its docstring example previously showed
-  Pearson's value. Prefer `pearson_correlation` or `spearman_correlation`.
+- `product_concentration_ratio` documents what it computes and why it is not
+  a correlation. Its docstring example previously showed Pearson's value.
 - `t_score`'s docstring no longer claims a difference from `z_score`; the two
   compute the same thing here. It is not the T-scale centred on 50.
 - `polynomial_regression`'s coefficient order is now documented.

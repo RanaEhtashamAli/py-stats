@@ -6,7 +6,8 @@ import math
 
 import pytest
 from py_stats.multivariate import (
-    pearson_correlation, q_correlation, covariance, linear_regression,
+    pearson_correlation, q_correlation, product_concentration_ratio,
+    covariance, linear_regression,
     sum_xx, sum_yy, sum_xy,
     # Additional correlation measures
     spearman_correlation, kendall_tau, point_biserial_correlation,
@@ -52,36 +53,36 @@ class TestCorrelation:
         assert pearson_correlation([1, 1, 1], [1, 2, 3]) == 0.0
         assert pearson_correlation([1, 2, 3], [1, 1, 1]) == 0.0
         
-    def test_q_correlation(self):
+    def test_product_concentration_ratio_behaviour(self):
         """Test Q-correlation calculation."""
         # This is the geometric/arithmetic mean ratio of the products x*y, not
         # a correlation: it lives in (0, 1], never reaches -1, and does not
         # reach 1 for identical inputs. The old assertions assumed otherwise.
-        assert q_correlation([1, 2, 3, 4, 5], [1, 2, 3, 4, 5]) == pytest.approx(
+        assert product_concentration_ratio([1, 2, 3, 4, 5], [1, 2, 3, 4, 5]) == pytest.approx(
             0.6169923982311979)
 
         # It reaches 1 only when every product is equal.
-        assert q_correlation([1, 2, 4], [4, 2, 1]) == pytest.approx(1.0)
+        assert product_concentration_ratio([1, 2, 4], [4, 2, 1]) == pytest.approx(1.0)
 
         # Negative products have no geometric mean.
         with pytest.raises(ValueError):
-            q_correlation([1, 2, 3, 4, 5], [-5, -4, -3, -2, -1])
+            product_concentration_ratio([1, 2, 3, 4, 5], [-5, -4, -3, -2, -1])
 
         # Example from docstring
-        assert q_correlation([1, 2, 3, 4, 5], [2, 4, 5, 4, 5]) == pytest.approx(
+        assert product_concentration_ratio([1, 2, 3, 4, 5], [2, 4, 5, 4, 5]) == pytest.approx(
             0.7514157873352774)
         
     def test_q_correlation_mismatched_lengths(self):
         """Test Q-correlation with mismatched lengths."""
         with pytest.raises(ValueError):
-            q_correlation([1, 2, 3, 4], [1, 2, 3])
+            product_concentration_ratio([1, 2, 3, 4], [1, 2, 3])
             
     def test_q_correlation_insufficient_data(self):
         """Test Q-correlation with insufficient data."""
         # The function requires at least 2 points; 3 is plenty, so the old
         # call here never raised and the test was asserting the wrong thing.
         with pytest.raises(ValueError):
-            q_correlation([1], [1])
+            product_concentration_ratio([1], [1])
 
 
 class TestCovariance:
@@ -230,8 +231,9 @@ class TestEdgeCases:
         
         # Perfect correlation
         assert pearson_correlation(data, data) == 1.0
-        # q_correlation is a GM/AM ratio, so identical inputs do not give 1.0.
-        assert q_correlation(data, data) == pytest.approx(0.6169923982311979)
+        # The GM/AM ratio does not give 1.0 for identical inputs.
+        assert product_concentration_ratio(data, data) == pytest.approx(
+            0.6169923982311979)
         
         # Perfect regression
         slope, intercept, r_squared = linear_regression(data, data)
@@ -246,8 +248,8 @@ class TestEdgeCases:
         
         # Perfect negative correlation
         assert pearson_correlation(x, y) == -1.0
-        # q_correlation cannot express direction and never returns -1.
-        assert 0.0 < q_correlation(x, y) <= 1.0
+        # The GM/AM ratio cannot express direction and never returns -1.
+        assert 0.0 < product_concentration_ratio(x, y) <= 1.0
         
         # Perfect negative regression
         slope, intercept, r_squared = linear_regression(x, y)
@@ -263,7 +265,7 @@ class TestEdgeCases:
         # Zero correlation
         assert pearson_correlation(x, y) == 0.0
         # Products here are 1..5, whose GM/AM ratio is well above zero.
-        assert 0.0 < q_correlation(x, y) <= 1.0
+        assert 0.0 < product_concentration_ratio(x, y) <= 1.0
         
         # Zero slope regression
         slope, intercept, r_squared = linear_regression(x, y)
@@ -644,3 +646,82 @@ class TestChiSquarePValue:
         _, p_weak, _ = chi_square_test([[26, 24], [24, 26]])
         _, p_strong, _ = chi_square_test([[40, 10], [10, 40]])
         assert p_strong < p_weak
+
+
+class TestYuleQ:
+    """q_correlation is Yule's Q, the association measure for 2x2 tables."""
+
+    def test_perfect_positive_association(self):
+        """No discordant pairs means Q = +1."""
+        x = [1, 1, 1, 0, 0, 0]
+        y = [1, 1, 1, 0, 0, 0]
+        assert q_correlation(x, y) == pytest.approx(1.0)
+
+    def test_perfect_negative_association(self):
+        x = [1, 1, 1, 0, 0, 0]
+        y = [0, 0, 0, 1, 1, 1]
+        assert q_correlation(x, y) == pytest.approx(-1.0)
+
+    def test_no_association(self):
+        """A table with equal cells has odds ratio 1, so Q = 0."""
+        x = [1, 1, 0, 0]
+        y = [1, 0, 1, 0]
+        assert q_correlation(x, y) == pytest.approx(0.0)
+
+    def test_matches_the_odds_ratio_identity(self):
+        """Q = (OR - 1) / (OR + 1), which is its definition."""
+        x = [1] * 8 + [0] * 12
+        y = [1] * 5 + [0] * 3 + [1] * 2 + [0] * 10
+        # table: a=5 (1,1), b=3 (1,0), c=2 (0,1), d=10 (0,0)
+        odds_ratio = (5 * 10) / (3 * 2)
+        expected = (odds_ratio - 1) / (odds_ratio + 1)
+        assert q_correlation(x, y) == pytest.approx(expected)
+
+    def test_accepts_booleans(self):
+        x = [True, True, False, False]
+        y = [True, False, True, False]
+        assert q_correlation(x, y) == pytest.approx(0.0)
+
+    def test_is_symmetric(self):
+        x = [1, 1, 1, 0, 0, 1, 0, 0]
+        y = [1, 0, 1, 0, 1, 1, 0, 0]
+        assert q_correlation(x, y) == pytest.approx(q_correlation(y, x))
+
+    def test_rejects_non_binary_data(self):
+        with pytest.raises(ValueError):
+            q_correlation([1, 2, 3, 4], [0, 1, 0, 1])
+
+    def test_rejects_a_constant_variable(self):
+        """A zero margin leaves no association to measure."""
+        with pytest.raises(ValueError):
+            q_correlation([1, 1, 1, 1], [1, 0, 1, 0])
+
+    def test_rejects_mismatched_lengths(self):
+        with pytest.raises(ValueError):
+            q_correlation([1, 0, 1], [1, 0])
+
+
+class TestProductConcentrationRatio:
+    """The old q_correlation implementation, under an honest name."""
+
+    def test_equals_one_when_products_are_equal(self):
+        assert product_concentration_ratio([1, 2, 4], [4, 2, 1]) == pytest.approx(1.0)
+
+    def test_falls_below_one_as_products_spread(self):
+        spread = product_concentration_ratio([1, 2, 3, 4, 5], [1, 2, 3, 4, 5])
+        assert spread == pytest.approx(0.6169923982311979)
+        assert 0.0 < spread < 1.0
+
+    def test_is_not_a_correlation(self):
+        """Anti-correlated data can score higher than correlated data."""
+        together = product_concentration_ratio([1, 2, 3, 4, 5], [1, 2, 3, 4, 5])
+        opposite = product_concentration_ratio([1, 2, 3, 4, 5], [5, 4, 3, 2, 1])
+        assert opposite > together
+
+    def test_requires_positive_products(self):
+        with pytest.raises(ValueError):
+            product_concentration_ratio([1, 2, 3], [-1, -2, -3])
+
+    def test_rejects_insufficient_data(self):
+        with pytest.raises(ValueError):
+            product_concentration_ratio([1], [1])

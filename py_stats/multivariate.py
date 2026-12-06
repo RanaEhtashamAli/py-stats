@@ -53,16 +53,20 @@ def pearson_correlation(x: List[Union[int, float]], y: List[Union[int, float]]) 
     return numerator / denominator
 
 
-def q_correlation(x: List[Union[int, float]], y: List[Union[int, float]]) -> float:
+def product_concentration_ratio(x: List[Union[int, float]], y: List[Union[int, float]]) -> float:
     """
-    Calculate the geometric-to-arithmetic mean ratio of the paired products.
+    Ratio of the geometric to the arithmetic mean of the paired products x*y.
 
-    Despite the name this is NOT a correlation coefficient. It is the ratio of
-    the geometric mean to the arithmetic mean of the products x*y, which lies
-    in (0, 1]: it reaches 1 when every product is equal and falls as they
-    spread out. It does not reach -1, does not reach 1 for identical inputs,
-    and says nothing about the direction of a relationship. For that, use
-    pearson_correlation or spearman_correlation.
+    This measures how EVEN the products are, not whether x and y are related.
+    It is 1 when every product is identical and falls towards 0 as they spread
+    apart, so it is a concentration (inequality) index rather than a
+    correlation. It cannot express direction and never goes negative.
+
+    This function was called q_correlation up to version 1.0.1, which was
+    misleading: anti-correlated data scores higher than perfectly correlated
+    data under it. q_correlation now implements Yule's Q. For the strength and
+    direction of a relationship use pearson_correlation, spearman_correlation
+    or kendall_tau.
 
     Requires every x*y product to be strictly positive, since the geometric
     mean of a negative number is undefined.
@@ -75,8 +79,10 @@ def q_correlation(x: List[Union[int, float]], y: List[Union[int, float]]) -> flo
         Ratio in (0, 1]
 
     Example:
-        >>> q_correlation([1, 2, 3, 4, 5], [2, 4, 5, 4, 5])
+        >>> product_concentration_ratio([1, 2, 3, 4, 5], [2, 4, 5, 4, 5])
         0.7514157873352774
+        >>> product_concentration_ratio([1, 2, 4], [4, 2, 1])  # products all 4
+        1.0
     """
     x = _validate_data(x)
     y = _validate_data(y)
@@ -107,6 +113,78 @@ def q_correlation(x: List[Union[int, float]], y: List[Union[int, float]]) -> flo
         return 0.0
 
     return geometric_mean / arithmetic_mean_products
+
+
+def q_correlation(x: List[Union[int, float, bool]], y: List[Union[int, float, bool]]) -> float:
+    """
+    Calculate Yule's Q, the association between two binary variables.
+
+    Yule's Q is the standard coefficient named Q. It is built from the 2x2
+    table of counts
+
+        a = both 1      b = x is 1, y is 0
+        c = x is 0, y is 1      d = both 0
+
+    as (ad - bc) / (ad + bc), which is equivalent to (OR - 1) / (OR + 1) for
+    the odds ratio OR = ad / bc. It runs from -1 (perfect negative
+    association) through 0 (none) to +1 (perfect positive association), and
+    reaches +-1 as soon as any one cell is empty.
+
+    Both variables must be binary: booleans, or the numbers 0 and 1. For two
+    continuous variables use pearson_correlation or spearman_correlation.
+
+    Args:
+        x: First binary variable
+        y: Second binary variable
+
+    Returns:
+        Yule's Q, between -1 and 1
+
+    Raises:
+        ValueError: If the inputs are not binary, differ in length, or leave
+            a margin of the table empty, which makes Q undefined.
+
+    Example:
+        >>> q_correlation([1, 1, 1, 0, 0, 0], [1, 1, 1, 0, 0, 0])
+        1.0
+        >>> q_correlation([1, 1, 0, 0], [1, 0, 1, 0])
+        0.0
+    """
+    if len(x) != len(y):
+        raise ValueError("Variables must have the same length")
+
+    if len(x) < 2:
+        raise ValueError("At least 2 data points required")
+
+    def as_binary(values, name):
+        out = []
+        for v in values:
+            if isinstance(v, bool):
+                out.append(1 if v else 0)
+            elif isinstance(v, numbers.Real) and float(v) in (0.0, 1.0):
+                out.append(int(v))
+            else:
+                raise ValueError(
+                    f"{name} must contain only booleans or 0/1 values"
+                )
+        return out
+
+    xb = as_binary(x, "x")
+    yb = as_binary(y, "y")
+
+    a = sum(1 for xi, yi in zip(xb, yb) if xi == 1 and yi == 1)
+    b = sum(1 for xi, yi in zip(xb, yb) if xi == 1 and yi == 0)
+    c = sum(1 for xi, yi in zip(xb, yb) if xi == 0 and yi == 1)
+    d = sum(1 for xi, yi in zip(xb, yb) if xi == 0 and yi == 0)
+
+    # An empty row or column means one variable never varies, so there is no
+    # association to measure and both ad and bc are zero.
+    if (a + b) == 0 or (c + d) == 0 or (a + c) == 0 or (b + d) == 0:
+        raise ValueError(
+            "Yule's Q is undefined when either variable is constant"
+        )
+
+    return (a * d - b * c) / (a * d + b * c)
 
 
 def covariance(x: List[Union[int, float]], y: List[Union[int, float]], population: bool = False) -> float:

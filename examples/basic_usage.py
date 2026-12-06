@@ -94,7 +94,12 @@ def main():
     
     print("\n2.1 CORRELATION")
     print(f"Pearson correlation: {ps.pearson_correlation(x, y):.4f}")
-    print(f"Q-correlation: {ps.q_correlation(x, y):.4f}")
+    print(f"Product concentration ratio: {ps.product_concentration_ratio(x, y):.4f}")
+
+    # Yule's Q needs two binary variables, not continuous ones.
+    owns_car = [1, 1, 1, 0, 0, 0, 1, 0]
+    commutes_far = [1, 1, 0, 0, 0, 1, 1, 0]
+    print(f"Yule's Q (car vs long commute): {ps.q_correlation(owns_car, commutes_far):.4f}")
     
     print("\n2.2 COVARIANCE")
     print(f"Sample covariance: {ps.covariance(x, y):.4f}")
@@ -140,7 +145,8 @@ def main():
     
     print(f"\nCorrelation Analysis:")
     print(f"  Pearson correlation: {ps.pearson_correlation(math_scores, science_scores):.4f}")
-    print(f"  Q-correlation: {ps.q_correlation(math_scores, science_scores):.4f}")
+    print(f"  Product concentration ratio: "
+          f"{ps.product_concentration_ratio(math_scores, science_scores):.4f}")
     
     slope, intercept, r_squared = ps.linear_regression(math_scores, science_scores)
     print(f"\nRegression Analysis:")

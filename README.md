@@ -197,7 +197,12 @@ print(f"Regression: y = {slope:.2f}x + {intercept:.2f}, R² = {r_squared:.3f}")
 - `pearson_correlation(x, y)`: Pearson's correlation coefficient
 - `spearman_correlation(x, y)`: Spearman's rank correlation
 - `kendall_tau(x, y)`: Kendall's tau correlation
-- `q_correlation(x, y)`: Q-correlation coefficient
+- `q_correlation(x, y)`: Yule's Q, the association between two **binary**
+  variables, from -1 to 1
+- `product_concentration_ratio(x, y)`: ratio of the geometric to the arithmetic
+  mean of the products `x*y`, from 0 to 1. This measures how even the products
+  are, not whether the variables are related. It was called `q_correlation`
+  before 2.0.0
 - `point_biserial_correlation(x, y)`: Point-biserial correlation
 
 #### Covariance

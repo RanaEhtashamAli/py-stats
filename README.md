@@ -39,6 +39,7 @@ A pure-Python module providing comprehensive statistics functions similar to tho
 - [Features](#features)
 - [Installation](#installation)
 - [Quick Start](#quick-start)
+- [Upgrading to 2.0](#upgrading-to-20)
 - [Documentation](#documentation)
 - [Package Structure](#-package-structure)
 - [Requirements](#requirements)
@@ -121,6 +122,58 @@ slope, intercept, r_squared = ps.linear_regression(x, y)
 print(f"Regression: y = {slope:.2f}x + {intercept:.2f}, R² = {r_squared:.3f}")
 ```
 
+## Upgrading to 2.0
+
+2.0.0 is a correctness release. Several functions returned confidently wrong
+numbers rather than failing, so nothing looked broken. Every change was
+checked against `scipy`, `numpy` or the standard library's `statistics`.
+
+Full detail is in [CHANGELOG.md](CHANGELOG.md). The changes that need action:
+
+### `q_correlation` now means Yule's Q
+
+The old `q_correlation` was not a correlation at all. It is unchanged but
+renamed, so migration is a find-and-replace:
+
+```python
+# 1.0.1
+q_correlation(prices, volumes)
+
+# 2.0.0 -- identical numbers
+product_concentration_ratio(prices, volumes)
+```
+
+`q_correlation` now implements [Yule's Q](#q_correlation--yules-q) for two
+binary variables. Passing continuous data raises `ValueError`, which is how
+your existing call sites announce themselves.
+
+### Other breaking changes
+
+| Change | What to do |
+|---|---|
+| `polynomial_regression` returns coefficients **highest degree first** (like `numpy.polyfit`): `[a, b, c]` for `a*x**2 + b*x + c` | Reverse your indexing, or `list(reversed(coeffs))` |
+| `kendall_tau` computes **tau-b**, not tau-a | Values change when your data has ties; tau-b is what `scipy` returns |
+| `spearman_correlation` and `kendall_tau` raise when a variable is constant | Previously Spearman returned `1.0` here, which was wrong |
+| `angular_mean` raises when the angles cancel, e.g. `[0, 90, 180, 270]` | There is no mean direction; previously it returned an angle built from floating-point noise |
+| `simple_normality_test` raises for fewer than 10 points | Previously returned `False`, confusing "not normal" with "cannot tell" |
+| Numeric strings and booleans are rejected | `arithmetic_mean([1, "2", 3])` used to return `2.0`; convert your input first |
+| `requires-python` is now `>=3.8` | 3.7 never actually worked: the package uses `math.prod` |
+| `numpy` is no longer a dependency | Nothing to do; it was required but never used |
+
+### Results that change without an API change
+
+These were bugs. If you relied on the old output, it was wrong:
+
+- **Multiple regression with two or more predictors** returned all-zero
+  coefficients. It now solves the regression properly.
+- **Chi-square p-values** could reverse a significance decision at
+  alpha = 0.05.
+- **Confidence intervals for a mean** now use the Student t distribution.
+  The old normal approximation was about 30% too narrow at n = 5.
+- **Spearman with tied values** now uses midranks.
+- **Point-biserial correlation** now agrees with Pearson's r, which it equals
+  by definition.
+
 ## Documentation
 
 ### Univariate Functions
@@ -194,16 +247,102 @@ print(f"Regression: y = {slope:.2f}x + {intercept:.2f}, R² = {r_squared:.3f}")
 ### Multivariate Functions
 
 #### Correlation
-- `pearson_correlation(x, y)`: Pearson's correlation coefficient
-- `spearman_correlation(x, y)`: Spearman's rank correlation
-- `kendall_tau(x, y)`: Kendall's tau correlation
-- `q_correlation(x, y)`: Yule's Q, the association between two **binary**
-  variables, from -1 to 1
-- `product_concentration_ratio(x, y)`: ratio of the geometric to the arithmetic
-  mean of the products `x*y`, from 0 to 1. This measures how even the products
-  are, not whether the variables are related. It was called `q_correlation`
-  before 2.0.0
-- `point_biserial_correlation(x, y)`: Point-biserial correlation
+
+- `pearson_correlation(x, y)`: Pearson's r. Straight-line relationship between
+  two continuous variables, -1 to 1.
+- `spearman_correlation(x, y)`: Spearman's rho. Pearson on the ranks, so it
+  catches any consistently increasing or decreasing relationship, not just a
+  straight line. Ties take the midrank. Raises if a variable is constant.
+- `kendall_tau(x, y)`: Kendall's tau-b. Counts concordant against discordant
+  pairs, correcting for ties. Matches `scipy.stats.kendalltau`.
+- `point_biserial_correlation(continuous, binary)`: one continuous and one
+  binary variable. Equals Pearson's r computed on the same data.
+- `q_correlation(x, y)`: **Yule's Q.** Association between **two binary**
+  variables, -1 to 1. See below.
+- `product_concentration_ratio(x, y)`: **not a correlation.** How evenly spread
+  the products `x*y` are, 0 to 1. See below.
+
+##### Choosing between them
+
+| Your data | Use |
+|---|---|
+| Two continuous variables, straight-line relationship | `pearson_correlation` |
+| Two continuous variables, any monotonic relationship | `spearman_correlation` |
+| Two continuous variables, small sample or many ties | `kendall_tau` |
+| One continuous, one yes/no | `point_biserial_correlation` |
+| Two yes/no variables | `q_correlation` (Yule's Q) |
+
+##### `q_correlation` — Yule's Q
+
+Takes two **binary** variables (booleans, or the numbers 0 and 1) and measures
+how strongly they go together. Built from the 2x2 table of counts:
+
+|  | y = 1 | y = 0 |
+|---|---|---|
+| **x = 1** | a | b |
+| **x = 0** | c | d |
+
+as `Q = (ad - bc) / (ad + bc)`, which is the same as `(OR - 1) / (OR + 1)` for
+the odds ratio `OR = ad / bc`.
+
+- `+1` — perfect positive association. Reached as soon as `b` or `c` is empty.
+- `0` — no association; the odds ratio is 1.
+- `-1` — perfect negative association.
+
+```python
+from py_stats import q_correlation
+
+owns_car     = [1, 1, 1, 0, 0, 0, 1, 0]
+commutes_far = [1, 1, 0, 0, 0, 1, 1, 0]
+
+q_correlation(owns_car, commutes_far)       # 0.8
+q_correlation([1, 1, 1, 0, 0, 0], [1, 1, 1, 0, 0, 0])   # 1.0
+q_correlation([1, 1, 0, 0], [1, 0, 1, 0])               # 0.0
+```
+
+Raises `ValueError` if the data is not binary, if the two lists differ in
+length, or if either variable is constant — a constant variable empties a row
+or column of the table, leaving no association to measure.
+
+Passing continuous data raises rather than returning a number, which is
+deliberate: it tells you the call needs `pearson_correlation` or
+`spearman_correlation` instead.
+
+##### `product_concentration_ratio` — not a correlation
+
+Multiplies each `x` by its matching `y` and reports how **even** those products
+are: the geometric mean divided by the arithmetic mean. It is `1.0` when every
+product is identical and falls towards `0` as they spread apart. It is a
+concentration (inequality) index.
+
+It says nothing about whether `x` and `y` are related, and the numbers make
+that plain:
+
+| Data | `product_concentration_ratio` | `pearson_correlation` |
+|---|---|---|
+| `x` and `y` identical, rise together | 0.617 | +1.00 |
+| `y` is `x` reversed, perfect opposite | 0.970 | -1.00 |
+| products all equal: `[1,2,4]` x `[4,2,1]` | 1.000 | -0.93 |
+
+Perfectly correlated data scores *lower* than perfectly anti-correlated data,
+and the function can never return a negative value. Use it when you genuinely
+want to know how uniform a set of products is; reach for
+`pearson_correlation`, `spearman_correlation` or `kendall_tau` for anything
+about a relationship.
+
+Requires every `x*y` product to be strictly positive, since the geometric mean
+of a negative number is undefined.
+
+```python
+from py_stats import product_concentration_ratio
+
+product_concentration_ratio([1, 2, 4], [4, 2, 1])   # 1.0  -- products all 4
+product_concentration_ratio([1, 2, 3, 4, 5], [2, 4, 5, 4, 5])   # 0.7514...
+```
+
+> **Renamed in 2.0.0.** This was called `q_correlation` up to 1.0.1. The
+> implementation is unchanged, so the same inputs give the same numbers. See
+> [Upgrading to 2.0](#upgrading-to-20).
 
 #### Covariance
 - `covariance(x, y, population=False)`: Covariance (sample or population)

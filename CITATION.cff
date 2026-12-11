@@ -1,0 +1,31 @@
+cff-version: 1.2.0
+title: "python-stats: A Dependency-Free Statistics Library for Python"
+message: "If you use this software, please cite it as below."
+type: software
+authors:
+  - family-names: "Ali"
+    given-names: "Rana Ehtasham"
+    email: "ranaehtashamali1@gmail.com"
+repository-code: "https://github.com/RanaEhtashamAli/py-stats"
+repository-artifact: "https://pypi.org/project/python-stats/"
+url: "https://github.com/RanaEhtashamAli/py-stats"
+abstract: >-
+  A pure-Python statistics library with no third-party runtime dependencies,
+  covering univariate descriptive statistics, multivariate association and
+  correlation measures, and distribution utilities. The full public API is
+  verified by differential testing against SciPy, NumPy and the standard
+  library's statistics module, and by property-based testing with Hypothesis.
+  Conventions that differ legitimately between implementations — quartile
+  definitions, trimming rules, tie handling in rank correlations — are
+  documented explicitly rather than left implicit.
+keywords:
+  - "statistics"
+  - "descriptive statistics"
+  - "correlation"
+  - "pure python"
+  - "zero dependencies"
+  - "differential testing"
+  - "property-based testing"
+license: "MIT"
+version: "2.0.0"
+date-released: 2026-12-11

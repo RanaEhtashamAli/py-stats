@@ -17,7 +17,7 @@ A pure-Python module providing comprehensive statistics functions similar to tho
 
 ✅ **Complete and Ready for Use**
 
-- **Version**: 2.0.0
+- **Version**: 2.0.2
 - **Functions**: 59 statistical functions (42 univariate, 17 multivariate)
 - **Testing**: 100% test coverage with comprehensive unit tests
 - **Documentation**: Complete with examples and mathematical formulas
@@ -427,7 +427,7 @@ product_concentration_ratio([1, 2, 3, 4, 5], [2, 4, 5, 4, 5])   # 0.7514...
 ```
 py-stats/
 ├── py_stats/
-│   ├── __init__.py          # Package initialization (v2.0.0)
+│   ├── __init__.py          # Package initialization (v2.0.2)
 │   ├── univariate.py        # 42 univariate functions
 │   └── multivariate.py      # 17 multivariate functions
 ├── tests/

@@ -5,6 +5,26 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.2] - 2026-12-12
+
+Metadata only. No code changed; `py_stats` behaves identically to 2.0.0.
+
+### Fixed
+
+- `py_stats.__version__` reported `2.0.0` in the 2.0.1 release, while the
+  distribution metadata reported `2.0.1`. Anything reading the attribute --
+  a bug report, a log line, a compatibility check -- got the wrong version.
+
+### Changed
+
+- The version is now declared in one place, `py_stats/__init__.py`, and read
+  from there by the build (`dynamic = ["version"]`). It had been written out
+  by hand in `pyproject.toml`, `setup.py` and the package itself, which is
+  how the three came apart.
+- Removed `setup.py`. Every field in it was already declared in
+  `pyproject.toml`, which setuptools treats as authoritative, so the file
+  could only ever disagree with the metadata actually published.
+
 ## [2.0.1] - 2026-12-12
 
 Metadata only. No code changed; `py_stats` behaves identically to 2.0.0.

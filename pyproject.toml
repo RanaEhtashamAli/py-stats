@@ -4,7 +4,12 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "python-stats"
-version = "2.0.1"
+# Read from py_stats.__version__ rather than written here. The two were kept
+# in step by hand and drifted: 2.0.1 shipped to PyPI with metadata saying
+# 2.0.1 and py_stats.__version__ still saying 2.0.0, so anything reading the
+# attribute got the wrong answer. One source now, and it is the one importable
+# at runtime.
+dynamic = ["version"]
 description = "A pure-Python module providing comprehensive statistics functions"
 readme = "README.md"
 license = "MIT"
@@ -57,6 +62,9 @@ Homepage = "https://github.com/RanaEhtashamAli/py-stats"
 Documentation = "https://github.com/RanaEhtashamAli/py-stats#readme"
 Repository = "https://github.com/RanaEhtashamAli/py-stats.git"
 "Bug Tracker" = "https://github.com/RanaEhtashamAli/py-stats/issues"
+
+[tool.setuptools.dynamic]
+version = {attr = "py_stats.__version__"}
 
 [tool.setuptools.packages.find]
 where = ["."]
